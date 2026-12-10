@@ -2,79 +2,53 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { getCardStates, updateCardDifficulty } from '../../../db/db';
 import { CardState, Flashcard } from '../../../types';
-import { MathRenderer, MixedTextRenderer } from '../../ui/MathRenderer';
-import { 
-  ShuffleIcon, 
-  Edit01Icon, 
-  Tick01Icon, 
-  Cancel01Icon, 
+import { MixedTextRenderer } from '../../ui/MathRenderer';
+import {
+  ShuffleIcon,
+  Edit01Icon,
+  Tick01Icon,
+  Cancel01Icon,
   ArrowRight01Icon,
   BookOpen01Icon,
-  SparklesIcon
+  SparklesIcon,
 } from '@/components/ui/icons';
 
 export const FlashcardsView: React.FC = () => {
-  const { activeMaterial, navigateTo, refreshMaterials } = useApp();
+  const { activeMaterial, navigateTo } = useApp();
   const [cards, setCards] = useState<Flashcard[]>([]);
-  const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
+  const [, setCardStates] = useState<Record<string, CardState>>({});
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [isFlipped, setIsFlipped] = useState<boolean>(false);
   const [isShuffle, setIsShuffle] = useState<boolean>(false);
-  
-  // Immersive session statistics
-  const [sessionReviewed, setSessionReviewed] = useState<number>(0);
+
+  const [, setSessionReviewed] = useState<number>(0);
   const [sessionGotIt, setSessionGotIt] = useState<number>(0);
   const [sessionShaky, setSessionShaky] = useState<number>(0);
   const [sessionMissed, setSessionMissed] = useState<number>(0);
 
-  // Touch and Mouse Swipe States
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [swipeDirection, setSwipeDirection] = useState<'left' | 'right' | 'down' | null>(null);
   const [isAnimatingOut, setIsAnimatingOut] = useState(false);
-  const [animateOutDirection, setAnimateOutDirection] = useState<'left' | 'right' | 'down' | null>(null);
+  const [, setAnimateOutDirection] = useState<'left' | 'right' | 'down' | null>(null);
 
-  // Touch device guards to prevent double tap/click emulations
   const touchActiveRef = useRef(false);
-  const touchTimeoutRef = useRef<any>(null);
-
-  if (!activeMaterial) return null;
-
-  useEffect(() => {
-    loadCards();
-  }, [activeMaterial, isShuffle]);
-
-  // Cleanup touch guard timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (touchTimeoutRef.current) {
-        clearTimeout(touchTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  // Reset drag position on card index change
-  useEffect(() => {
-    setDragOffset({ x: 0, y: 0 });
-    setIsDragging(false);
-    setSwipeDirection(null);
-    setIsAnimatingOut(false);
-    setAnimateOutDirection(null);
-  }, [currentIndex]);
+  const touchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadCards = async () => {
+    if (!activeMaterial) return;
     try {
       const states = await getCardStates(activeMaterial.id);
       const stateMap: Record<string, CardState> = {};
-      states.forEach(s => { stateMap[s.card_id] = s; });
+      states.forEach((s) => {
+        stateMap[s.card_id] = s;
+      });
       setCardStates(stateMap);
 
-      let materialCards = [...activeMaterial.flashcards];
-
-      // Smart focus: show due cards or new cards first, but fallback to all if none due
+      const materialCards = [...activeMaterial.flashcards];
       const now = Date.now();
-      const dueCards = materialCards.filter(c => {
+      const dueCards = materialCards.filter((c) => {
         const state = stateMap[c.id];
         return !state || state.nextReview <= now;
       });
@@ -82,7 +56,6 @@ export const FlashcardsView: React.FC = () => {
       const cardsToUse = dueCards.length > 0 ? dueCards : materialCards;
 
       if (isShuffle) {
-        // Fisher-Yates shuffle
         for (let i = cardsToUse.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
           [cardsToUse[i], cardsToUse[j]] = [cardsToUse[j], cardsToUse[i]];
@@ -97,6 +70,28 @@ export const FlashcardsView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    loadCards();
+  }, [activeMaterial, isShuffle]);
+
+  useEffect(() => {
+    return () => {
+      if (touchTimeoutRef.current) {
+        clearTimeout(touchTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setDragOffset({ x: 0, y: 0 });
+    setIsDragging(false);
+    setSwipeDirection(null);
+    setIsAnimatingOut(false);
+    setAnimateOutDirection(null);
+  }, [currentIndex]);
+
+  if (!activeMaterial) return null;
+
   const handleFlip = () => {
     setIsFlipped(!isFlipped);
   };
@@ -105,27 +100,20 @@ export const FlashcardsView: React.FC = () => {
     if (cards.length === 0) return;
     const currentCard = cards[currentIndex];
 
-    // Trigger local SM-2 algorithm update
     const updatedState = await updateCardDifficulty(currentCard.id, activeMaterial.id, response);
-    setCardStates(prev => ({ ...prev, [currentCard.id]: updatedState }));
+    setCardStates((prev) => ({ ...prev, [currentCard.id]: updatedState }));
 
-    // Increment session stats
-    setSessionReviewed(prev => prev + 1);
-    if (response === 'known') setSessionGotIt(prev => prev + 1);
-    else if (response === 'shaky') setSessionShaky(prev => prev + 1);
-    else setSessionMissed(prev => prev + 1);
+    setSessionReviewed((prev) => prev + 1);
+    if (response === 'known') setSessionGotIt((prev) => prev + 1);
+    else if (response === 'shaky') setSessionShaky((prev) => prev + 1);
+    else setSessionMissed((prev) => prev + 1);
 
-    // Smooth transition
     setIsFlipped(false);
-    // Slight timeout so the card flips back before moving to the next
     setTimeout(() => {
-      setCurrentIndex(prev => prev + 1);
+      setCurrentIndex((prev) => prev + 1);
     }, 150);
   };
 
-  // ----------------------------------------------------
-  // GESTURE HANDLERS (MOUSE & TOUCH)
-  // ----------------------------------------------------
   const handleDragStart = (clientX: number, clientY: number) => {
     if (isAnimatingOut || cards.length === 0) return;
     setIsDragging(true);
@@ -140,7 +128,7 @@ export const FlashcardsView: React.FC = () => {
 
     const absX = Math.abs(dx);
     const absY = Math.abs(dy);
-    const threshold = 50; // drag distance in px to trigger active selection overlay
+    const threshold = 50;
 
     if (absX > absY && absX > threshold) {
       setSwipeDirection(dx > 0 ? 'right' : 'left');
@@ -151,40 +139,10 @@ export const FlashcardsView: React.FC = () => {
     }
   };
 
-  const handleDragEnd = () => {
-    if (!isDragging || isAnimatingOut) return;
-    setIsDragging(false);
-
-    const absX = Math.abs(dragOffset.x);
-    const absY = Math.abs(dragOffset.y);
-    const threshold = 100; // swipe activation distance (100px)
-
-    // Tap detection: very small drag offset is treated as a tap to flip
-    if (absX < 8 && absY < 8) {
-      handleFlip();
-      setDragOffset({ x: 0, y: 0 });
-      setSwipeDirection(null);
-      return;
-    }
-
-    if (absX > absY && absX > threshold) {
-      // Horizontal swipe
-      triggerSwipeAction(dragOffset.x > 0 ? 'right' : 'left');
-    } else if (dragOffset.y > absX && dragOffset.y > threshold) {
-      // Vertical swipe down
-      triggerSwipeAction('down');
-    } else {
-      // Snap back to center
-      setDragOffset({ x: 0, y: 0 });
-      setSwipeDirection(null);
-    }
-  };
-
   const triggerSwipeAction = (dir: 'left' | 'right' | 'down') => {
     setIsAnimatingOut(true);
     setAnimateOutDirection(dir);
 
-    // Push card out of viewport
     if (dir === 'right') {
       setDragOffset({ x: 500, y: dragOffset.y });
     } else if (dir === 'left') {
@@ -193,7 +151,6 @@ export const FlashcardsView: React.FC = () => {
       setDragOffset({ x: dragOffset.x, y: 500 });
     }
 
-    // Process SM-2 review after animate-out finishes
     setTimeout(() => {
       if (dir === 'right') {
         handleReview('known');
@@ -205,7 +162,31 @@ export const FlashcardsView: React.FC = () => {
     }, 200);
   };
 
-  // Bridge event listeners to generic handlers with touch guard emulation bypass
+  const handleDragEnd = () => {
+    if (!isDragging || isAnimatingOut) return;
+    setIsDragging(false);
+
+    const absX = Math.abs(dragOffset.x);
+    const absY = Math.abs(dragOffset.y);
+    const threshold = 100;
+
+    if (absX < 8 && absY < 8) {
+      handleFlip();
+      setDragOffset({ x: 0, y: 0 });
+      setSwipeDirection(null);
+      return;
+    }
+
+    if (absX > absY && absX > threshold) {
+      triggerSwipeAction(dragOffset.x > 0 ? 'right' : 'left');
+    } else if (dragOffset.y > absX && dragOffset.y > threshold) {
+      triggerSwipeAction('down');
+    } else {
+      setDragOffset({ x: 0, y: 0 });
+      setSwipeDirection(null);
+    }
+  };
+
   const handleMouseDown = (e: React.MouseEvent) => {
     if (touchActiveRef.current) return;
     handleDragStart(e.clientX, e.clientY);
@@ -224,7 +205,6 @@ export const FlashcardsView: React.FC = () => {
   const handleTouchStart = (e: React.TouchEvent) => {
     touchActiveRef.current = true;
     if (touchTimeoutRef.current) clearTimeout(touchTimeoutRef.current);
-
     if (e.touches.length > 0) {
       handleDragStart(e.touches[0].clientX, e.touches[0].clientY);
     }
@@ -237,16 +217,13 @@ export const FlashcardsView: React.FC = () => {
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    e.preventDefault(); // prevents emulated mouse events and double triggers
+    e.preventDefault();
     handleDragEnd();
-
-    // Release guard briefly after mouseup delay completes
     touchTimeoutRef.current = setTimeout(() => {
       touchActiveRef.current = false;
     }, 450);
   };
 
-  // Compute card drag style transform
   const getCardSwipeStyle = () => {
     if (isDragging) {
       return {
@@ -261,58 +238,63 @@ export const FlashcardsView: React.FC = () => {
         transition: 'transform 0.25s ease-out, opacity 0.25s ease-out',
       };
     }
-    // Snap back
     return {
       transform: 'translate3d(0, 0, 0) rotate(0deg)',
       transition: 'transform 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.2) , opacity 0.3s ease',
     };
   };
 
-  // Render visual indicator overlay as card is being dragged
   const renderSwipeOverlay = () => {
     if (!swipeDirection) return null;
 
-    // Calculate overlay opacity based on drag distance
-    const opacity = swipeDirection === 'right' || swipeDirection === 'left'
-      ? Math.min(0.9, Math.max(0, (Math.abs(dragOffset.x) - 15) / 80))
-      : Math.min(0.9, Math.max(0, (Math.abs(dragOffset.y) - 15) / 80));
+    const opacity =
+      swipeDirection === 'right' || swipeDirection === 'left'
+        ? Math.min(0.9, Math.max(0, (Math.abs(dragOffset.x) - 15) / 80))
+        : Math.min(0.9, Math.max(0, (Math.abs(dragOffset.y) - 15) / 80));
 
     if (opacity === 0) return null;
 
     return (
-      <div 
+      <div
         className="absolute inset-0 rounded-[2.5rem] flex items-center justify-center z-30 pointer-events-none transition-all duration-150 select-none"
-        style={{ 
+        style={{
           opacity,
-          backgroundColor: 
-            swipeDirection === 'right' ? 'rgba(16, 185, 129, 0.12)' : 
-            swipeDirection === 'left' ? 'rgba(239, 68, 68, 0.12)' : 
-            'rgba(245, 158, 11, 0.12)'
+          backgroundColor:
+            swipeDirection === 'right'
+              ? 'rgba(16, 185, 129, 0.12)'
+              : swipeDirection === 'left'
+              ? 'rgba(239, 68, 68, 0.12)'
+              : 'rgba(245, 158, 11, 0.12)',
         }}
       >
         {swipeDirection === 'right' && (
-          <div className="bg-card/95 dark:bg-card/90 border border-emerald-500/35 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-md scale-105 transition-transform duration-200">
+          <div className="bg-card/95 border border-emerald-500/35 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-md scale-105">
             <Tick01Icon className="text-emerald-500" size={16} strokeWidth={2.5} />
-            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Got It</span>
+            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              La so
+            </span>
           </div>
         )}
         {swipeDirection === 'left' && (
-          <div className="bg-card/95 dark:bg-card/90 border border-rose-500/35 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-md scale-105 transition-transform duration-200">
+          <div className="bg-card/95 border border-rose-500/35 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-md scale-105">
             <Cancel01Icon className="text-rose-500" size={16} strokeWidth={2.5} />
-            <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400">Missed</span>
+            <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400">
+              Da rivedere
+            </span>
           </div>
         )}
         {swipeDirection === 'down' && (
-          <div className="bg-card/95 dark:bg-card/90 border border-amber-500/35 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-md scale-105 transition-transform duration-200">
+          <div className="bg-card/95 border border-amber-500/35 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-md scale-105">
             <ArrowRight01Icon className="text-amber-500 rotate-90" size={16} strokeWidth={2.5} />
-            <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">Shaky</span>
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              Incerta
+            </span>
           </div>
         )}
       </div>
     );
   };
 
-  // Complete Screen
   if (currentIndex >= cards.length && cards.length > 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center select-none bg-background font-sans max-w-md mx-auto w-full">
@@ -321,25 +303,30 @@ export const FlashcardsView: React.FC = () => {
         </div>
 
         <h2 className="font-heading font-extrabold text-2xl text-foreground mb-3 tracking-tight">
-          Session Completed!
+          Sessione Completata!
         </h2>
         <p className="text-sm text-muted-foreground max-w-[280px] mb-8">
-          Excellent effort. Spaced repetition engine updated your memory cycles.
+          Ottimo lavoro. L’algoritmo SM-2 ha aggiornato gli intervalli di ripasso per queste carte.
         </p>
 
-        {/* Stats Summary Grid */}
         <div className="grid grid-cols-3 gap-3 w-full max-w-[320px] mb-8">
           <div className="p-3.5 rounded-2xl bg-card border border-border/40 text-center shadow-sm">
-            <span className="block text-2xl font-black text-emerald-600 dark:text-emerald-400">{sessionGotIt}</span>
-            <span className="text-[10px] font-bold text-muted-foreground uppercase">Got it</span>
+            <span className="block text-2xl font-black text-emerald-600 dark:text-emerald-400">
+              {sessionGotIt}
+            </span>
+            <span className="text-[10px] font-bold text-muted-foreground uppercase">Note</span>
           </div>
           <div className="p-3.5 rounded-2xl bg-card border border-border/40 text-center shadow-sm">
-            <span className="block text-2xl font-black text-amber-600 dark:text-amber-400">{sessionShaky}</span>
-            <span className="text-[10px] font-bold text-muted-foreground uppercase">Shaky</span>
+            <span className="block text-2xl font-black text-amber-600 dark:text-amber-400">
+              {sessionShaky}
+            </span>
+            <span className="text-[10px] font-bold text-muted-foreground uppercase">Incerte</span>
           </div>
           <div className="p-3.5 rounded-2xl bg-card border border-border/40 text-center shadow-sm">
-            <span className="block text-2xl font-black text-rose-600 dark:text-rose-400">{sessionMissed}</span>
-            <span className="text-[10px] font-bold text-muted-foreground uppercase">Missed</span>
+            <span className="block text-2xl font-black text-rose-600 dark:text-rose-400">
+              {sessionMissed}
+            </span>
+            <span className="text-[10px] font-bold text-muted-foreground uppercase">Da rivedere</span>
           </div>
         </div>
 
@@ -354,13 +341,13 @@ export const FlashcardsView: React.FC = () => {
             }}
             className="w-full py-3.5 bg-primary text-primary-foreground font-bold rounded-2xl shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer text-sm"
           >
-            Review Again
+            Ripassa Ancora
           </button>
           <button
             onClick={() => navigateTo('detail')}
             className="w-full py-3.5 bg-muted text-foreground hover:bg-muted/80 font-bold rounded-2xl transition-all cursor-pointer text-sm"
           >
-            Study Hub Home
+            Torna al Capitolo
           </button>
         </div>
       </div>
@@ -368,54 +355,47 @@ export const FlashcardsView: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 flex flex-col p-4 max-w-md mx-auto w-full font-sans justify-between relative min-h-0 h-full">
-      
-      {/* 1. Header Toolbar (Shuffle / Edit buttons only) */}
+    <div className="flex-1 flex flex-col p-4 max-w-md md:max-w-lg mx-auto w-full font-sans justify-between relative min-h-0 h-full">
       <div className="flex justify-between items-center select-none py-1">
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs font-bold px-3 py-1 bg-muted rounded-full text-foreground/80">
-            {cards.length > 0 ? currentIndex + 1 : 0} / {cards.length}
-          </span>
-        </div>
+        <span className="text-xs font-bold px-3 py-1 bg-muted rounded-full text-foreground/80">
+          {cards.length > 0 ? currentIndex + 1 : 0} / {cards.length}
+        </span>
 
         <div className="flex items-center gap-2">
-          {/* Shuffle Button */}
           <button
             onClick={() => setIsShuffle(!isShuffle)}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-border/40 transition-all cursor-pointer text-xs font-bold ${
-              isShuffle 
-                ? 'bg-primary/10 text-primary border-primary/20' 
+              isShuffle
+                ? 'bg-primary/10 text-primary border-primary/20'
                 : 'bg-card text-muted-foreground hover:text-foreground hover:border-border'
             }`}
-            title="Toggle Shuffle"
+            title="Mescola carte"
           >
             <ShuffleIcon size={14} />
-            <span>Shuffle</span>
+            <span>Mescola</span>
           </button>
 
-          {/* Edit Cards (Navigate to separate Full Screen Editor) */}
           <button
             onClick={() => navigateTo('card-editor')}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-card border border-border/40 text-muted-foreground hover:text-foreground hover:border-border transition-all cursor-pointer text-xs font-bold"
-            title="Manage Cards"
+            title="Modifica o aggiungi schede"
           >
             <Edit01Icon size={14} />
-            <span>Edit</span>
+            <span>Modifica</span>
           </button>
         </div>
       </div>
 
-      {/* 2. Interactive Drag & Swipe Card Section */}
       {cards.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto select-none">
           <BookOpen01Icon size={40} className="text-muted-foreground/60 mb-4" />
-          <h4 className="font-heading font-bold text-base mb-1">No cards available</h4>
-          <p className="text-xs text-muted-foreground max-w-[200px] mb-4">
-            Try adding a custom flashcard using the "Edit" button to open the manager!
+          <h4 className="font-heading font-bold text-base mb-1">Nessuna scheda disponibile</h4>
+          <p className="text-xs text-muted-foreground max-w-[220px] mb-4">
+            Puoi creare una scheda personalizzata cliccando su "Modifica" qui in alto.
           </p>
         </div>
       ) : (
-        <div 
+        <div
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
@@ -425,78 +405,70 @@ export const FlashcardsView: React.FC = () => {
           onTouchEnd={handleTouchEnd}
           className="flex-1 flex items-center justify-center my-6 cursor-grab active:cursor-grabbing select-none card-perspective touch-none"
         >
-          {/* Swipe offset element (captures positioning) */}
-          <div 
-            className="w-full h-72 sm:h-80 relative"
-            style={getCardSwipeStyle()}
-          >
-            {/* Flip action element */}
+          <div className="w-full h-72 sm:h-80 relative" style={getCardSwipeStyle()}>
             <div className={`w-full h-full rounded-[2.5rem] relative card-inner ${isFlipped ? 'flipped' : ''}`}>
-              
-              {/* FRONT FACE (Question + LaTeX Math support) */}
-              <div className="absolute inset-0 w-full h-full rounded-[2.5rem] bg-card border border-border/60 shadow-lg p-8 flex flex-col justify-between card-front overflow-hidden select-none">
+              {/* FRONTE */}
+              <div className="absolute inset-0 w-full h-full rounded-[2.5rem] bg-card border border-border/60 shadow-lg p-7 flex flex-col justify-between card-front overflow-hidden select-none">
                 {renderSwipeOverlay()}
-                
                 <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground tracking-wider uppercase">
-                  <span>Front Side</span>
+                  <span>Domanda</span>
                   <span className="inline-flex items-center gap-1 text-primary">
-                    <SparklesIcon size={10} /> Active recall
+                    <SparklesIcon size={10} /> Richiamo Attivo
                   </span>
                 </div>
-                
                 <div className="flex-1 flex items-center justify-center text-center my-4 overflow-y-auto pr-1 no-scrollbar select-none">
                   <h3 className="font-heading font-extrabold text-lg text-foreground px-2 leading-relaxed">
                     <MixedTextRenderer text={cards[currentIndex].front} />
                   </h3>
                 </div>
-
                 <div className="text-center text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
-                  Tap to flip · Drag to review
+                  Tocca per girare · Scorri per valutare
                 </div>
               </div>
 
-              {/* BACK FACE (Answer + KaTeX Math) */}
-              <div className="absolute inset-0 w-full h-full rounded-[2.5rem] bg-card border border-border/60 shadow-lg p-8 flex flex-col justify-between card-back overflow-hidden select-none">
+              {/* RETRO */}
+              <div className="absolute inset-0 w-full h-full rounded-[2.5rem] bg-card border border-border/60 shadow-lg p-7 flex flex-col justify-between card-back overflow-hidden select-none">
                 {renderSwipeOverlay()}
-                
                 <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground tracking-wider uppercase">
-                  <span>Back Side</span>
-                  <span className="text-emerald-500">Explanation</span>
+                  <span>Risposta</span>
+                  <span className="text-emerald-500">Spiegazione</span>
                 </div>
-                
                 <div className="flex-1 flex flex-col justify-center my-4 overflow-y-auto pr-1 no-scrollbar text-center select-none">
                   <MixedTextRenderer text={cards[currentIndex].back} />
                 </div>
-
                 <div className="text-center text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
-                  Tap to flip · Drag to review
+                  Tocca per girare · Scorri per valutare
                 </div>
               </div>
-
             </div>
           </div>
         </div>
       )}
 
-      {/* 3. Spaced Repetition Response Controls (Sleek backup buttons) */}
       {cards.length > 0 && (
-        <div className={`grid grid-cols-3 gap-2 transition-all duration-300 select-none ${isFlipped ? 'opacity-100 transform translate-y-0' : 'opacity-0 transform translate-y-4 pointer-events-none'}`}>
+        <div
+          className={`grid grid-cols-3 gap-2 transition-all duration-300 select-none pb-2 ${
+            isFlipped
+              ? 'opacity-100 transform translate-y-0'
+              : 'opacity-0 transform translate-y-4 pointer-events-none'
+          }`}
+        >
           <button
             onClick={() => triggerSwipeAction('left')}
             className="flex flex-col items-center justify-center py-3 bg-rose-500/10 hover:bg-rose-500/15 border border-rose-500/20 rounded-2xl text-rose-600 dark:text-rose-400 font-bold transition-all cursor-pointer group"
           >
             <Cancel01Icon size={18} className="mb-0.5 group-hover:scale-110 transition-transform" />
-            <span className="text-[10px] uppercase font-bold">Missed</span>
-            <span className="text-[8px] font-medium text-rose-500/80">10m</span>
+            <span className="text-[10px] uppercase font-bold">Da rivedere</span>
+            <span className="text-[9px] font-medium text-rose-500/80">10 min</span>
           </button>
-          
+
           <button
             onClick={() => triggerSwipeAction('down')}
             className="flex flex-col items-center justify-center py-3 bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/20 rounded-2xl text-amber-600 dark:text-amber-400 font-bold transition-all cursor-pointer group"
           >
-            <ArrowRight01Icon size={18} className="mb-0.5 group-hover:translate-x-0.5 transition-transform rotate-90" />
-            <span className="text-[10px] uppercase font-bold">Shaky</span>
-            <span className="text-[8px] font-medium text-amber-500/80">1 day</span>
+            <ArrowRight01Icon size={18} className="mb-0.5 rotate-90" />
+            <span className="text-[10px] uppercase font-bold">Incerta</span>
+            <span className="text-[9px] font-medium text-amber-500/80">1 giorno</span>
           </button>
 
           <button
@@ -504,12 +476,11 @@ export const FlashcardsView: React.FC = () => {
             className="flex flex-col items-center justify-center py-3 bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/20 rounded-2xl text-emerald-600 dark:text-emerald-400 font-bold transition-all cursor-pointer group"
           >
             <Tick01Icon size={18} className="mb-0.5 group-hover:scale-110 transition-transform" />
-            <span className="text-[10px] uppercase font-bold">Got it</span>
-            <span className="text-[8px] font-medium text-emerald-500/80">3 days</span>
+            <span className="text-[10px] uppercase font-bold">La so</span>
+            <span className="text-[9px] font-medium text-emerald-500/80">SM-2</span>
           </button>
         </div>
       )}
-
     </div>
   );
 };

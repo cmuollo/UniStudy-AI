@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+google-genai
+pypdf
+python-docx
+beautifulsoup4
+httpx
+python-dotenv
+pydantic
+python-multipart
+pywebpush
+py-vapid

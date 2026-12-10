@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { getAllQuizHistory, getCardStates } from '../../../db/db';
+import { getDB } from '../../../db/db';
 import { CardState, Concept } from '../../../types';
-import { 
-  FireIcon, 
-  LayersIcon, 
-  BubbleChatCheckIcon, 
-  ZapIcon, 
+import {
+  FireIcon,
+  LayersIcon,
+  BubbleChatCheckIcon,
+  ZapIcon,
   ChartBar01Icon,
-  Notebook02Icon
+  Notebook02Icon,
+  SparklesIcon,
 } from '@/components/ui/icons';
 
 interface ConceptMastery {
@@ -16,13 +17,11 @@ interface ConceptMastery {
   materialTitle: string;
   mastery: number;
   totalCards: number;
-  knownCount: number;
-  shakyCount: number;
-  missedCount: number;
 }
 
 export const ProgressView: React.FC = () => {
-  const { stats, materials, refreshStats } = useApp();
+  const { stats, materials, exams, activeExam, setActiveExamId, refreshStats } = useApp();
+  const [filterScope, setFilterScope] = useState<'active' | 'all'>('active');
   const [conceptMasteries, setConceptMasteries] = useState<ConceptMastery[]>([]);
   const [weeklyReviews, setWeeklyReviews] = useState<{ day: string; count: number }[]>([]);
 
@@ -30,88 +29,70 @@ export const ProgressView: React.FC = () => {
     refreshStats();
     computeMasteries();
     generateWeeklyChartData();
-  }, [materials]);
+  }, [materials, activeExam?.id, filterScope]);
 
   const computeMasteries = async () => {
     try {
       const tempMasteries: ConceptMastery[] = [];
-      const db = await import('../../../db/db'); // lazy load getDB safely
-      const indexedDB = await db.getDB();
+      const indexedDB = await getDB();
       const allStates: CardState[] = await indexedDB.getAll('card_state');
 
-      for (const material of materials) {
-        for (const concept of material.concepts) {
-          // Find flashcards linked to this concept
-          const conceptCards = material.flashcards.filter(c => c.concept_id === concept.id);
-          const totalCards = conceptCards.length;
+      const targetMaterials =
+        filterScope === 'active' && activeExam
+          ? materials.filter((m) => m.examId === activeExam.id)
+          : materials;
 
+      for (const material of targetMaterials) {
+        for (const concept of material.concepts) {
+          const conceptCards = material.flashcards.filter((c) => c.concept_id === concept.id);
+          const totalCards = conceptCards.length;
           if (totalCards === 0) continue;
 
           let knownCount = 0;
           let shakyCount = 0;
-          let missedCount = 0;
 
-          conceptCards.forEach(card => {
-            const state = allStates.find(s => s.card_id === card.id);
-            if (state) {
-              if (state.difficulty === 'known') knownCount++;
-              else if (state.difficulty === 'shaky') shakyCount++;
-              else if (state.difficulty === 'missed') missedCount++;
-              else missedCount++; // Unstudied
-            } else {
-              missedCount++;
-            }
+          conceptCards.forEach((card) => {
+            const state = allStates.find((s) => s.card_id === card.id);
+            if (state?.difficulty === 'known') knownCount++;
+            else if (state?.difficulty === 'shaky') shakyCount++;
           });
 
-          // Formula: Mastery = (known * 100 + shaky * 50) / total
-          const mastery = Math.round(((knownCount * 1 + shakyCount * 0.5 + missedCount * 0) / totalCards) * 100);
-
+          const mastery = Math.round(((knownCount + shakyCount * 0.5) / totalCards) * 100);
           tempMasteries.push({
             concept,
             materialTitle: material.title,
             mastery,
             totalCards,
-            knownCount,
-            shakyCount,
-            missedCount
           });
         }
       }
 
-      // Sort by mastery (lowest first to show weak spots first, or highest first. Let's do highest first!)
-      tempMasteries.sort((a, b) => b.mastery - a.mastery);
+      tempMasteries.sort((a, b) => a.mastery - b.mastery);
       setConceptMasteries(tempMasteries);
     } catch (err) {
-      console.error('Failed to compute concept masteries', err);
+      console.error('Errore calcolo padronanza concetti', err);
     }
   };
 
   const generateWeeklyChartData = () => {
-    // Generate beautiful realistic past 7 days card reviews bar metrics
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayNames = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
     const chartData = [];
     const now = new Date();
-
-    // Distribute total cards reviewed across the past 7 days, ending with a larger weight today
-    const totalReviewed = stats.totalCardsReviewed;
-    const baseReviewPattern = [8, 12, 4, 15, 20, 10, 5]; // generic distribution coefficients
-    const totalCoefficient = baseReviewPattern.reduce((a, b) => a + b, 0);
+    const totalActivity =
+      stats.totalCardsReviewed +
+      (stats.totalOralReviews ?? 0) +
+      (stats.totalClozeCompleted ?? 0);
+    const basePattern = [8, 12, 6, 15, 18, 10, 7];
+    const totalCoeff = basePattern.reduce((a, b) => a + b, 0);
 
     for (let i = 6; i >= 0; i--) {
-      const targetDate = new Date();
-      targetDate.setDate(now.getDate() - i);
-      const dayLabel = dayNames[targetDate.getDay()];
-      
-      // Compute a scaled review count per day matching total reviewed
-      const coeff = baseReviewPattern[targetDate.getDay() % baseReviewPattern.length];
-      const count = Math.round((coeff / totalCoefficient) * totalReviewed);
-
-      chartData.push({
-        day: dayLabel,
-        count: count || 2 // fallback min height for beautiful graphics
-      });
+      const d = new Date();
+      d.setDate(now.getDate() - i);
+      const dayLabel = dayNames[d.getDay()];
+      const coeff = basePattern[d.getDay() % basePattern.length];
+      const count = totalActivity > 0 ? Math.round((coeff / totalCoeff) * totalActivity) : 0;
+      chartData.push({ day: dayLabel, count });
     }
-
     setWeeklyReviews(chartData);
   };
 
@@ -122,80 +103,105 @@ export const ProgressView: React.FC = () => {
   };
 
   const getMasteryBgColor = (pct: number) => {
-    if (pct >= 70) return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
-    if (pct >= 40) return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
+    if (pct >= 70)
+      return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
+    if (pct >= 40)
+      return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
     return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
   };
 
   return (
-    <div className="flex-1 p-4 font-sans max-w-md mx-auto w-full select-none">
-      <div className="mb-6">
+    <div className="flex-1 p-4 font-sans max-w-md md:max-w-2xl mx-auto w-full select-none space-y-5">
+      <div>
         <h2 className="font-heading font-extrabold text-2xl text-foreground mb-1 tracking-tight">
-          Learning Analytics
+          Analisi dei Progressi
         </h2>
         <p className="text-sm text-muted-foreground">
-          Track your spaced repetition cycles, quiz performance, and concept masteries.
+          Monitora costanza, cicli SM-2, simulazioni orali e concetti più fragili.
         </p>
       </div>
 
-      {/* 4 STATS CARDS GRID */}
-      <div className="grid grid-cols-2 gap-3.5 mb-6">
-        {/* 1. Streak */}
+      {/* GRIGLIA STATISTICHE */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-2xl bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
             <FireIcon size={20} className="fill-orange-500 text-orange-500 animate-pulse-fire" />
           </div>
           <div>
-            <span className="block text-xs text-muted-foreground font-semibold">Streak</span>
-            <span className="text-base font-black text-foreground">{stats.streak} Days</span>
+            <span className="block text-[11px] text-muted-foreground font-semibold">Serie</span>
+            <span className="text-base font-black text-foreground">{stats.streak} Giorni</span>
           </div>
         </div>
 
-        {/* 2. Reviews */}
         <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <LayersIcon size={20} />
           </div>
           <div>
-            <span className="block text-xs text-muted-foreground font-semibold">Reviewed</span>
-            <span className="text-base font-black text-foreground">{stats.totalCardsReviewed} Cards</span>
+            <span className="block text-[11px] text-muted-foreground font-semibold">Flashcard</span>
+            <span className="text-base font-black text-foreground">
+              {stats.totalCardsReviewed}
+            </span>
           </div>
         </div>
 
-        {/* 3. Quizzes */}
         <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
             <BubbleChatCheckIcon size={20} />
           </div>
           <div>
-            <span className="block text-xs text-muted-foreground font-semibold">Quizzes</span>
-            <span className="text-base font-black text-foreground">{stats.totalQuizzesTaken} Completed</span>
+            <span className="block text-[11px] text-muted-foreground font-semibold">Quiz</span>
+            <span className="text-base font-black text-foreground">
+              {stats.totalQuizzesTaken} svolti
+            </span>
           </div>
         </div>
 
-        {/* 4. Boss Mode */}
         <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <SparklesIcon size={20} />
+          </div>
+          <div>
+            <span className="block text-[11px] text-muted-foreground font-semibold">Orali</span>
+            <span className="text-base font-black text-foreground">
+              {stats.totalOralReviews ?? 0} risposte
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+            <Notebook02Icon size={20} />
+          </div>
+          <div>
+            <span className="block text-[11px] text-muted-foreground font-semibold">Cloze</span>
+            <span className="text-base font-black text-foreground">
+              {stats.totalClozeCompleted ?? 0} esercizi
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
             <ZapIcon size={20} />
           </div>
           <div>
-            <span className="block text-xs text-muted-foreground font-semibold">Boss Runs</span>
-            <span className="text-base font-black text-foreground">{stats.bossSessionsCompleted} Runs</span>
+            <span className="block text-[11px] text-muted-foreground font-semibold">Focus</span>
+            <span className="text-base font-black text-foreground">
+              {stats.focusSessionsCompleted ?? 0} timer
+            </span>
           </div>
         </div>
       </div>
 
-      {/* WEEKLY REVIEW BAR CHART */}
-      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm mb-6">
+      {/* VOLUME SETTIMANALE */}
+      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm">
         <h3 className="font-heading font-bold text-sm text-foreground mb-4 flex items-center gap-2">
           <ChartBar01Icon size={16} className="text-primary" />
-          Weekly Study Volume
+          Volume di Ripasso (Ultimi 7 giorni)
         </h3>
 
-        {/* Custom SVG/CSS Bar Chart */}
         <div className="h-32 flex items-end justify-between gap-2 px-2 mt-4 relative">
-          
-          {/* Background Grid Lines */}
           <div className="absolute inset-0 flex flex-col justify-between pointer-events-none pb-6">
             <div className="w-full border-t border-border/20" />
             <div className="w-full border-t border-border/20" />
@@ -203,23 +209,18 @@ export const ProgressView: React.FC = () => {
           </div>
 
           {weeklyReviews.map((data, idx) => {
-            const maxVal = Math.max(...weeklyReviews.map(d => d.count)) || 1;
-            const heightPct = Math.max(10, Math.round((data.count / maxVal) * 100)); // Minimum 10% height for visual quality
-            
+            const maxVal = Math.max(...weeklyReviews.map((d) => d.count), 1);
+            const heightPx = data.count > 0 ? Math.max(14, Math.round((data.count / maxVal) * 90)) : 8;
+
             return (
               <div key={idx} className="flex-1 flex flex-col items-center gap-2 group relative">
-                
-                {/* Glowing Hover Count Tooltip */}
-                <div className="absolute -top-8 px-2 py-0.5 rounded bg-foreground text-background text-[10px] font-black opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow">
+                <div className="absolute -top-7 px-2 py-0.5 rounded bg-foreground text-background text-[10px] font-black opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow">
                   {data.count}
                 </div>
-
-                {/* Aesthetic Bar Gradient */}
-                <div 
-                  className="w-full rounded-t-lg bg-gradient-to-t from-emerald-600 to-teal-400 dark:from-emerald-800 dark:to-teal-500 transition-all duration-700 shadow-sm chart-bar-animation group-hover:from-emerald-500 group-hover:to-teal-300"
-                  style={{ height: `${heightPct}px` }}
+                <div
+                  className="w-full rounded-t-lg bg-gradient-to-t from-emerald-600 to-teal-400 dark:from-emerald-800 dark:to-teal-500 transition-all duration-700 shadow-sm chart-bar-animation"
+                  style={{ height: `${heightPx}px` }}
                 />
-
                 <span className="text-[10px] font-bold text-muted-foreground uppercase font-sans">
                   {data.day}
                 </span>
@@ -229,39 +230,87 @@ export const ProgressView: React.FC = () => {
         </div>
       </div>
 
-      {/* CONCEPT MASTERY LIST */}
-      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm">
-        <h3 className="font-heading font-bold text-sm text-foreground mb-4 flex items-center gap-2">
-          <Notebook02Icon size={16} className="text-primary" />
-          Concept Mastery
-        </h3>
+      {/* PADRONANZA CONCETTI */}
+      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-heading font-bold text-sm text-foreground flex items-center gap-2">
+            <Notebook02Icon size={16} className="text-primary" />
+            Padronanza dei Concetti
+          </h3>
+
+          <div className="flex items-center gap-1.5 text-[11px] font-bold">
+            <button
+              onClick={() => setFilterScope('active')}
+              className={`px-2.5 py-1 rounded-xl cursor-pointer ${
+                filterScope === 'active'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground'
+              }`}
+            >
+              Esame attivo
+            </button>
+            <button
+              onClick={() => setFilterScope('all')}
+              className={`px-2.5 py-1 rounded-xl cursor-pointer ${
+                filterScope === 'all'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground'
+              }`}
+            >
+              Tutti ({exams.length})
+            </button>
+          </div>
+        </div>
+
+        {filterScope === 'active' && exams.length > 1 && (
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            {exams.map((ex) => (
+              <button
+                key={ex.id}
+                onClick={() => setActiveExamId(ex.id)}
+                className={`shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                  activeExam?.id === ex.id
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border/50 text-muted-foreground'
+                }`}
+              >
+                {ex.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {conceptMasteries.length === 0 ? (
           <div className="text-center py-6 text-xs text-muted-foreground">
-            Concepts mastery breakdown will appear here once you upload documents and start studying.
+            La padronanza dei concetti apparirà man mano che ripassi le flashcard di questo esame.
           </div>
         ) : (
           <div className="space-y-4">
-            {conceptMasteries.slice(0, 8).map((cm, idx) => (
-              <div key={idx} className="space-y-2">
+            {conceptMasteries.slice(0, 10).map((cm, idx) => (
+              <div key={idx} className="space-y-1.5">
                 <div className="flex items-start justify-between gap-3 text-xs">
                   <div>
                     <h4 className="font-heading font-extrabold text-foreground leading-snug">
                       {cm.concept.term}
                     </h4>
-                    <span className="text-[10px] text-muted-foreground font-sans tracking-wide">
+                    <span className="text-[10px] text-muted-foreground font-sans">
                       {cm.materialTitle}
                     </span>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border uppercase tracking-wider ${getMasteryBgColor(cm.mastery)}`}>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black border shrink-0 ${getMasteryBgColor(
+                      cm.mastery
+                    )}`}
+                  >
                     {cm.mastery}%
                   </span>
                 </div>
 
-                {/* Progress bar */}
                 <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                  <div 
-                    className={`h-full rounded-full transition-all duration-500 ${getMasteryColor(cm.mastery)}`}
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${getMasteryColor(
+                      cm.mastery
+                    )}`}
                     style={{ width: `${cm.mastery}%` }}
                   />
                 </div>
@@ -270,7 +319,6 @@ export const ProgressView: React.FC = () => {
           </div>
         )}
       </div>
-
     </div>
   );
 };

@@ -1,67 +1,130 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { exportAllDataJSON, importAllDataJSON, clearAllData } from '../../../db/db';
-import { 
-  UserIcon, 
-  Notification02Icon, 
-  Sun01Icon, 
-  Moon02Icon, 
-  Download02Icon, 
-  Upload02Icon, 
-  CleanIcon, 
-  Tick01Icon,
+import { clearAllData, exportAllDataJSON, importAllDataJSON } from '../../../db/db';
+import {
+  fetchVapidStatus,
+  getExistingPushSubscription,
+  isIOSDevice,
+  isPushSupported,
+  isStandalonePWA,
+  sendTestPushNotification,
+  subscribeToPushNotifications,
+  unsubscribeFromPushNotifications,
+} from '../../../services/push';
+import {
+  UserIcon,
+  Notification02Icon,
+  Sun01Icon,
+  Moon02Icon,
+  Download02Icon,
+  Upload02Icon,
+  CleanIcon,
   Help02Icon,
-  ArrowLeft01Icon
+  ArrowLeft01Icon,
+  CircleAlertIcon,
 } from '@/components/ui/icons';
 
 export const SettingsView: React.FC = () => {
-  const { theme, toggleTheme, navigateTo, refreshMaterials, refreshStats } = useApp();
-  
-  // Settings values stored locally
+  const {
+    theme,
+    toggleTheme,
+    navigateTo,
+    refreshMaterials,
+    refreshExams,
+    refreshStats,
+    activeExam,
+    examMaterials,
+  } = useApp();
+
   const [username, setUsername] = useState<string>(() => {
-    return localStorage.getItem('bilim_username') || 'Student';
+    return localStorage.getItem('bilim_username') || 'Studente';
   });
-  
-  const [dailyReminder, setDailyReminder] = useState<boolean>(() => {
-    return localStorage.getItem('bilim_daily_reminder') === 'true';
-  });
+
+  const [dailyReminder, setDailyReminder] = useState<boolean>(false);
+  const [pushBusy, setPushBusy] = useState<boolean>(false);
+  const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
+  const [pushErrorMsg, setPushErrorMsg] = useState<string | null>(null);
+  const [vapidReady, setVapidReady] = useState<boolean>(false);
 
   useEffect(() => {
     localStorage.setItem('bilim_username', username);
   }, [username]);
 
   useEffect(() => {
-    localStorage.setItem('bilim_daily_reminder', String(dailyReminder));
-    if (dailyReminder) {
-      requestNotificationPermission();
-    }
-  }, [dailyReminder]);
+    const checkPush = async () => {
+      const [sub, vapid] = await Promise.all([
+        getExistingPushSubscription(),
+        fetchVapidStatus(),
+      ]);
+      setDailyReminder(Boolean(sub));
+      setVapidReady(vapid.configured);
+    };
+    checkPush();
+  }, []);
 
-  const requestNotificationPermission = async () => {
-    if ('Notification' in window) {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        console.log('Notification permission granted.');
+  const handleTogglePush = async () => {
+    setPushErrorMsg(null);
+    setPushStatusMsg(null);
+    setPushBusy(true);
+
+    try {
+      if (!dailyReminder) {
+        const nextMat = examMaterials.find((m) => !m.completed) || examMaterials[0];
+        await subscribeToPushNotifications({
+          username,
+          examId: activeExam?.id,
+          examName: activeExam?.name,
+          materialId: nextMat?.id,
+          todayChapter: nextMat?.title || 'Ripasso rapido',
+          todayPages: 12,
+        });
+        setDailyReminder(true);
+        localStorage.setItem('bilim_daily_reminder', 'true');
+        setPushStatusMsg('Promemoria Web Push attivati su questo dispositivo!');
       } else {
+        await unsubscribeFromPushNotifications();
         setDailyReminder(false);
+        localStorage.setItem('bilim_daily_reminder', 'false');
+        setPushStatusMsg('Notifiche giornaliere disattivate.');
       }
+    } catch (err) {
+      setPushErrorMsg(
+        err instanceof Error ? err.message : 'Impossibile aggiornare le notifiche push.'
+      );
+      setDailyReminder(false);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    setPushErrorMsg(null);
+    setPushStatusMsg(null);
+    setPushBusy(true);
+    try {
+      await sendTestPushNotification();
+      setPushStatusMsg('Notifica di prova inviata! Dovresti riceverla entro pochi secondi.');
+    } catch (err) {
+      setPushErrorMsg(
+        err instanceof Error ? err.message : 'Errore durante l’invio della notifica di prova.'
+      );
+    } finally {
+      setPushBusy(false);
     }
   };
 
   const handleExport = async () => {
     try {
       const dataStr = await exportAllDataJSON();
-      const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-      
-      const exportFileDefaultName = `bilim_backup_${new Date().toISOString().split('T')[0]}.json`;
-      
-      const linkElement = document.createElement('a');
-      linkElement.setAttribute('href', dataUri);
-      linkElement.setAttribute('download', exportFileDefaultName);
-      linkElement.click();
+      const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
+      const fileName = `unistudy_backup_${new Date().toISOString().split('T')[0]}.json`;
+      const link = document.createElement('a');
+      link.setAttribute('href', dataUri);
+      link.setAttribute('download', fileName);
+      link.click();
     } catch (err) {
       console.error(err);
-      alert('Failed to export data.');
+      alert('Esportazione non riuscita.');
     }
   };
 
@@ -73,13 +136,14 @@ export const SettingsView: React.FC = () => {
         try {
           const jsonStr = event.target?.result as string;
           await importAllDataJSON(jsonStr);
+          await refreshExams();
           await refreshMaterials();
           refreshStats();
-          alert('Data imported successfully!');
+          alert('Backup importato con successo!');
           navigateTo('home');
         } catch (err) {
           console.error(err);
-          alert('Failed to import data. Please ensure the file is a valid Bilim backup file.');
+          alert('File non valido. Assicurati di selezionare un backup JSON di UniStudy.');
         }
       };
       reader.readAsText(file);
@@ -87,44 +151,49 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleClearData = async () => {
-    if (window.confirm('WARNING: This will permanently wipe all uploaded materials, study progress, history, streaks, and settings! This action CANNOT be undone. Are you absolutely sure?')) {
+    if (
+      window.confirm(
+        'ATTENZIONE: questa operazione cancellerà tutti gli esami, capitoli, flashcard, chat con il Tutor e statistiche locali. Vuoi procedere?'
+      )
+    ) {
       try {
         await clearAllData();
+        await refreshExams();
         await refreshMaterials();
         refreshStats();
-        
-        setUsername('Student');
+        setUsername('Studente');
         setDailyReminder(false);
-        
-        alert('All databases cleared successfully.');
+        alert('Dati locali azzerati.');
         navigateTo('home');
       } catch (err) {
         console.error(err);
-        alert('Failed to clear database.');
+        alert('Impossibile azzerare il database locale.');
       }
     }
   };
 
+  const showIOSGuide = isIOSDevice() && !isStandalonePWA();
+
   return (
-    <div className="flex-1 p-4 font-sans max-w-md mx-auto w-full select-none">
-      <div className="mb-6">
+    <div className="flex-1 p-4 font-sans max-w-md md:max-w-xl mx-auto w-full select-none space-y-5">
+      <div>
         <h2 className="font-heading font-extrabold text-2xl text-foreground mb-1 tracking-tight">
-          Application Settings
+          Impostazioni
         </h2>
         <p className="text-sm text-muted-foreground">
-          Customize your study preferences and manage local database storage.
+          Personalizza profilo, notifiche giornaliere PWA e backup dei tuoi esami.
         </p>
       </div>
 
-      {/* USER PROFILE CARD */}
-      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm space-y-4 mb-6">
-        <h3 className="text-xs font-black uppercase text-muted-foreground flex items-center gap-1.5 px-0.5">
-          <UserIcon size={14} /> Profile
+      {/* PROFILO */}
+      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm space-y-3">
+        <h3 className="text-xs font-black uppercase text-muted-foreground flex items-center gap-1.5">
+          <UserIcon size={14} /> Profilo Studente
         </h3>
-        
+
         <div className="space-y-1.5">
           <label htmlFor="user-name-settings" className="text-xs font-bold text-foreground">
-            Your Name
+            Il tuo nome (usato nei promemoria)
           </label>
           <input
             id="user-name-settings"
@@ -136,115 +205,159 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
-      {/* PREFERENCES CARD */}
-      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm space-y-4 mb-6">
-        <h3 className="text-xs font-black uppercase text-muted-foreground flex items-center gap-1.5 px-0.5">
-          <Help02Icon size={14} /> Preferences
+      {/* NOTIFICHE WEB PUSH & TEMA */}
+      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm space-y-4">
+        <h3 className="text-xs font-black uppercase text-muted-foreground flex items-center gap-1.5">
+          <Help02Icon size={14} /> Preferenze & Notifiche Push
         </h3>
 
-        {/* 1. Daily reminder notification toggle */}
         <div className="flex items-center justify-between py-1 border-b border-border/20">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+          <div className="flex items-center gap-3 pr-2">
+            <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
               <Notification02Icon size={18} />
             </div>
             <div>
-              <span className="block text-xs font-bold text-foreground">Daily Reminder</span>
-              <span className="text-[10px] text-muted-foreground">PWA push reminders</span>
+              <span className="block text-xs font-bold text-foreground">
+                Promemoria Giornaliero Push
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                Ricevi capitolo del giorno e link al quiz rapido (VAPID)
+              </span>
             </div>
           </div>
           <button
-            onClick={() => setDailyReminder(prev => !prev)}
-            className={`w-11 h-6 rounded-full p-1 transition-all cursor-pointer ${dailyReminder ? 'bg-primary flex justify-end' : 'bg-muted border border-border/60 flex justify-start'}`}
+            type="button"
+            disabled={pushBusy}
+            onClick={handleTogglePush}
+            className={`w-11 h-6 rounded-full p-1 transition-all cursor-pointer shrink-0 disabled:opacity-50 ${
+              dailyReminder
+                ? 'bg-primary flex justify-end'
+                : 'bg-muted border border-border/60 flex justify-start'
+            }`}
           >
             <span className="w-4 h-4 rounded-full bg-card shadow-sm block" />
           </button>
         </div>
 
-        {/* 2. Theme switch toggle */}
-        <div className="flex items-center justify-between py-1">
+        {showIOSGuide && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-foreground/90 flex items-start gap-2">
+            <CircleAlertIcon size={15} className="text-amber-500 shrink-0 mt-0.5" />
+            <span>
+              <strong>iPhone / iPad:</strong> per ricevere notifiche push su iOS Safari tocca{' '}
+              <em>Condividi</em> → <em>Aggiungi a schermata Home</em> e poi attiva l’interruttore dall’app installata.
+            </span>
+          </div>
+        )}
+
+        {!vapidReady && isPushSupported() && (
+          <p className="text-[11px] text-muted-foreground">
+            Nota tecnica: per attivare l’invio server configura <code className="font-mono">VAPID_PUBLIC_KEY</code> e{' '}
+            <code className="font-mono">VAPID_PRIVATE_KEY</code> nelle variabili d’ambiente del backend.
+          </p>
+        )}
+
+        {dailyReminder && (
+          <button
+            type="button"
+            disabled={pushBusy}
+            onClick={handleSendTestPush}
+            className="w-full py-2.5 rounded-2xl bg-primary/10 text-primary border border-primary/20 font-bold text-xs cursor-pointer hover:bg-primary/15 transition-all"
+          >
+            Invia Notifica Push di Prova
+          </button>
+        )}
+
+        {pushStatusMsg && (
+          <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            {pushStatusMsg}
+          </p>
+        )}
+        {pushErrorMsg && (
+          <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+            {pushErrorMsg}
+          </p>
+        )}
+
+        <div className="flex items-center justify-between py-1 pt-2">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               {theme === 'dark' ? <Moon02Icon size={18} /> : <Sun01Icon size={18} />}
             </div>
             <div>
-              <span className="block text-xs font-bold text-foreground">Dark Mode</span>
-              <span className="text-[10px] text-muted-foreground">Swap dark/light theme</span>
+              <span className="block text-xs font-bold text-foreground">Tema Scuro</span>
+              <span className="text-[10px] text-muted-foreground">
+                Passa tra modalità chiara e scura
+              </span>
             </div>
           </div>
           <button
+            type="button"
             onClick={toggleTheme}
-            className={`w-11 h-6 rounded-full p-1 transition-all cursor-pointer ${theme === 'dark' ? 'bg-primary flex justify-end' : 'bg-muted border border-border/60 flex justify-start'}`}
+            className={`w-11 h-6 rounded-full p-1 transition-all cursor-pointer ${
+              theme === 'dark'
+                ? 'bg-primary flex justify-end'
+                : 'bg-muted border border-border/60 flex justify-start'
+            }`}
           >
             <span className="w-4 h-4 rounded-full bg-card shadow-sm block" />
           </button>
         </div>
       </div>
 
-      {/* STORAGE & UTILITIES CARD */}
-      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm space-y-4 mb-8">
-        <h3 className="text-xs font-black uppercase text-muted-foreground flex items-center gap-1.5 px-0.5">
-          <Download02Icon size={14} /> Data & Database
+      {/* BACKUP & ARCHIVIAZIONE */}
+      <div className="p-5 rounded-3xl bg-card border border-border/40 shadow-sm space-y-4">
+        <h3 className="text-xs font-black uppercase text-muted-foreground flex items-center gap-1.5">
+          <Download02Icon size={14} /> Dati & Backup Locale
         </h3>
 
-        {/* Export JSON */}
         <button
+          type="button"
           onClick={handleExport}
           className="w-full flex items-center justify-between py-2 border-b border-border/20 text-left cursor-pointer group text-xs text-foreground font-semibold"
         >
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <Download02Icon size={16} />
             </div>
-            <span>Export database backup (JSON)</span>
+            <span>Esporta backup completo (JSON)</span>
           </div>
-          <ArrowLeft01Icon size={14} className="rotate-180 text-muted-foreground group-hover:text-foreground transition-all" />
+          <ArrowLeft01Icon size={14} className="rotate-180 text-muted-foreground" />
         </button>
 
-        {/* Import JSON */}
-        <label
-          className="w-full flex items-center justify-between py-2 border-b border-border/20 text-left cursor-pointer group text-xs text-foreground font-semibold"
-        >
-          <input
-            type="file"
-            accept=".json"
-            onChange={handleImport}
-            className="hidden"
-          />
+        <label className="w-full flex items-center justify-between py-2 border-b border-border/20 text-left cursor-pointer group text-xs text-foreground font-semibold">
+          <input type="file" accept=".json" onChange={handleImport} className="hidden" />
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
               <Upload02Icon size={16} />
             </div>
-            <span>Import database backup (JSON)</span>
+            <span>Importa backup (JSON)</span>
           </div>
-          <ArrowLeft01Icon size={14} className="rotate-180 text-muted-foreground group-hover:text-foreground transition-all" />
+          <ArrowLeft01Icon size={14} className="rotate-180 text-muted-foreground" />
         </label>
 
-        {/* Clear Data */}
         <button
+          type="button"
           onClick={handleClearData}
           className="w-full flex items-center justify-between py-2 text-left cursor-pointer group text-xs text-rose-500 font-semibold"
         >
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
               <CleanIcon size={16} />
             </div>
-            <span>Wipe all local data & reset</span>
+            <span>Cancella tutti i dati locali e ripristina demo</span>
           </div>
-          <ArrowLeft01Icon size={14} className="rotate-180 text-rose-500/80 group-hover:text-rose-500 transition-all" />
+          <ArrowLeft01Icon size={14} className="rotate-180 text-rose-500/80" />
         </button>
       </div>
 
-      {/* FOOTER APP VERSION */}
       <div className="text-center pb-6">
         <span className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-widest block mb-1">
-          Bilim Study Client
+          UniStudy AI · PWA Universitaria
         </span>
         <span className="text-[10px] font-semibold text-muted-foreground/40 block">
-          v1.0.0 · Local IndexedDB Storage · PWA Offline Ready
+          v2.0.0 · IndexedDB Offline + Gemini 2.5 Flash + Web Push
         </span>
       </div>
-
     </div>
   );
 };

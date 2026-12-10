@@ -8,3 +8,5 @@ httpx
 python-dotenv
 pydantic
 python-multipart
+pywebpush
+py-vapid
