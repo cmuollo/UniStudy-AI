@@ -4,19 +4,26 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["app-icon.png", "favicon.svg", "pwa-192x192.svg", "pwa-512x512.svg", "pwa-512x512-maskable.svg"],
+      injectRegister: null,
+      includeAssets: [
+        "app-icon.png",
+        "favicon.svg",
+        "pwa-192x192.svg",
+        "pwa-512x512.svg",
+        "pwa-512x512-maskable.svg",
+        "push-sw.js",
+      ],
       manifest: {
-        name: "Bilim — Smart Study Tool",
-        short_name: "Bilim",
+        name: "UniStudy AI — Studio Universitario",
+        short_name: "UniStudy",
         description:
-          "Bilim — AI-powered study tool using spaced repetition and active recall. Upload any material and learn smarter.",
+          "PWA universitaria multi-esame per preparare scritto e orale (18–30L) con ripetizione spaziata SM-2, lezioni guidate e Tutor AI.",
         theme_color: "#16a34a",
         background_color: "#16a34a",
         display: "standalone",
@@ -24,7 +31,7 @@ export default defineConfig({
         orientation: "portrait",
         scope: "/",
         start_url: "/",
-        lang: "en",
+        lang: "it",
         categories: ["education", "productivity"],
         icons: [
           {
@@ -57,16 +64,23 @@ export default defineConfig({
         ],
         shortcuts: [
           {
-            name: "Upload Material",
-            short_name: "Upload",
-            description: "Upload new study material",
+            name: "Carica Appunti",
+            short_name: "Carica",
+            description: "Carica un PDF, LaTeX, Markdown o testo",
             url: "/?screen=upload",
             icons: [{ src: "app-icon.png", sizes: "512x512" }],
           },
           {
-            name: "Progress",
-            short_name: "Progress",
-            description: "View your study progress",
+            name: "Piano di Studio",
+            short_name: "Piano",
+            description: "Vedi obiettivo giornaliero e timer Avvio Rapido",
+            url: "/?screen=planner",
+            icons: [{ src: "app-icon.png", sizes: "512x512" }],
+          },
+          {
+            name: "Progressi",
+            short_name: "Progressi",
+            description: "Controlla statistiche e padronanza dei concetti",
             url: "/?screen=progress",
             icons: [{ src: "app-icon.png", sizes: "512x512" }],
           },
@@ -75,6 +89,7 @@ export default defineConfig({
         prefer_related_applications: false,
       },
       workbox: {
+        importScripts: ["/push-sw.js"],
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2,ttf}"],
         runtimeCaching: [
           {

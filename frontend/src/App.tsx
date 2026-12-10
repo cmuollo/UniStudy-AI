@@ -3,10 +3,15 @@ import { AppProvider, useApp } from './context/AppContext';
 import { AppHeader } from './components/layout/AppHeader';
 import { BottomNav } from './components/layout/BottomNav';
 import { HomeView } from './components/features/home/HomeView';
+import { PlannerView } from './components/features/planner/PlannerView';
 import { UploadView } from './components/features/upload/UploadView';
 import { StudyHubView } from './components/features/study/StudyHubView';
+import { LessonView } from './components/features/lesson/LessonView';
+import { TutorView } from './components/features/tutor/TutorView';
 import { FlashcardsView } from './components/features/flashcards/FlashcardsView';
 import { QuizView } from './components/features/quiz/QuizView';
+import { ClozeView } from './components/features/cloze/ClozeView';
+import { OralSimView } from './components/features/oral/OralSimView';
 import { BossModeView } from './components/features/boss/BossModeView';
 import { ProgressView } from './components/features/progress/ProgressView';
 import { SettingsView } from './components/features/settings/SettingsView';
@@ -20,6 +25,8 @@ const MainAppContent: React.FC = () => {
     switch (currentScreen) {
       case 'home':
         return <HomeView />;
+      case 'planner':
+        return <PlannerView />;
       case 'upload':
         return <UploadView />;
       case 'progress':
@@ -28,10 +35,18 @@ const MainAppContent: React.FC = () => {
         return <SettingsView />;
       case 'detail':
         return <StudyHubView />;
+      case 'lesson':
+        return <LessonView />;
+      case 'tutor':
+        return <TutorView />;
       case 'flashcards':
         return <FlashcardsView />;
       case 'quiz':
         return <QuizView />;
+      case 'cloze':
+        return <ClozeView />;
+      case 'oral':
+        return <OralSimView />;
       case 'boss':
         return <BossModeView />;
       case 'card-editor':
@@ -41,19 +56,24 @@ const MainAppContent: React.FC = () => {
     }
   };
 
-  const isImmersive = ['flashcards', 'quiz', 'boss', 'card-editor'].includes(currentScreen);
+  const isImmersive = [
+    'flashcards',
+    'quiz',
+    'cloze',
+    'oral',
+    'boss',
+    'card-editor',
+    'tutor',
+  ].includes(currentScreen);
 
   return (
     <div className={`safe-layout ${isImmersive ? '!pb-0 h-[100dvh] overflow-hidden' : ''}`}>
-      {/* Header Toolbar */}
       <AppHeader />
-      
-      {/* Immersive Scrollable View Body */}
-      <main className={`flex-grow flex flex-col ${isImmersive ? 'pb-0 overflow-hidden' : 'pb-8'}`}>
+
+      <main className={`flex-grow flex flex-col min-h-0 ${isImmersive ? 'pb-0 overflow-hidden' : 'pb-8'}`}>
         {renderActiveScreen()}
       </main>
 
-      {/* Global Mobile Bottom Tab Navigation */}
       <BottomNav />
     </div>
   );

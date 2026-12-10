@@ -1,94 +1,453 @@
 import logging
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from typing import Any, Dict, List, Optional
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from app.config import MAX_CONTENT_CHARS
-from app.services.parser import extract_text_from_file
+from app.config import (
+    CRON_SECRET,
+    GEMINI_API_KEY,
+    MAX_CONTENT_CHARS,
+    VAPID_PUBLIC_KEY,
+)
+from app.services.gemini import (
+    chat_with_tutor,
+    generate_guided_lesson,
+    generate_practice_extras,
+    generate_study_material,
+)
+from app.services.parser import extract_text_from_file, inspect_file
+from app.services.push import (
+    is_push_configured,
+    list_subscriptions,
+    remove_subscription,
+    save_subscription,
+    send_web_push,
+)
 from app.services.scraper import scrape_url_text
-from app.services.gemini import generate_study_material
 
-# Set up logging
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("bilim-backend")
+logger = logging.getLogger("unistudy-backend")
 
-app = FastAPI(title="Bilim API", description="AI-powered educational study aids generation server")
+app = FastAPI(
+    title="UniStudy AI API",
+    description="Backend FastAPI per UniStudy AI — PWA universitaria multi-esame",
+)
 
-# Configure CORS for frontend access
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Permits local dev server and PWA hosts
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
 class ScrapeRequest(BaseModel):
     url: str
 
+
+class LessonRequest(BaseModel):
+    examName: str
+    chapterTitle: str
+    content: str
+    targetGrade: str = "28"
+
+
+class TutorHistoryItem(BaseModel):
+    role: str
+    content: str
+
+
+class TutorRequest(BaseModel):
+    examName: str
+    chapterTitle: Optional[str] = None
+    contextText: str
+    message: str
+    history: List[TutorHistoryItem] = []
+    targetGrade: str = "28"
+
+
+class PracticeExtrasRequest(BaseModel):
+    title: str
+    content: str
+    examName: Optional[str] = None
+
+
+class PushSubscribeRequest(BaseModel):
+    subscription: Dict[str, Any]
+    username: Optional[str] = None
+    examId: Optional[str] = None
+    examName: Optional[str] = None
+    materialId: Optional[str] = None
+    todayChapter: Optional[str] = None
+    todayPages: Optional[int] = None
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str
+
+
+class PushTestRequest(BaseModel):
+    endpoint: Optional[str] = None
+
+
+def _smart_truncate(text: str) -> tuple[str, bool]:
+    if len(text) <= MAX_CONTENT_CHARS:
+        return text, False
+    truncated = (
+        text[:MAX_CONTENT_CHARS]
+        + "\n\n[Contenuto ridotto automaticamente per mantenere alta la qualità di analisi di UniStudy AI]"
+    )
+    return truncated, True
+
+
 @app.get("/api/health")
 async def health_check():
-    """Verify backend and API status."""
-    return {"status": "ok"}
+    """Verifica stato backend e configurazione servizi."""
+    return {
+        "status": "ok",
+        "geminiConfigured": bool(GEMINI_API_KEY),
+        "pushConfigured": is_push_configured(),
+    }
+
 
 @app.post("/api/scrape")
 async def scrape_endpoint(request: ScrapeRequest):
-    """Scrape and extract clean text content from a URL."""
+    """Estrae testo pulito da un URL web."""
     try:
-        logger.info(f"Scrape request received for URL: {request.url}")
+        logger.info("Richiesta scraping URL: %s", request.url)
         content = await scrape_url_text(request.url)
         return {"text": content}
-    except Exception as e:
-        logger.error(f"Error scraping URL: {str(e)}")
-        raise HTTPException(status_code=400, detail=f"Web scraping failed: {str(e)}")
+    except Exception as exc:
+        logger.error("Errore scraping URL: %s", exc)
+        raise HTTPException(
+            status_code=400,
+            detail=f"Impossibile leggere la pagina web indicata: {exc}",
+        )
+
+
+@app.post("/api/inspect-file")
+async def inspect_file_endpoint(file: UploadFile = File(...)):
+    """Analizza la struttura di un documento (PDF grande, .tex, .md, .txt, .docx)."""
+    try:
+        file_bytes = await file.read()
+        if not file_bytes:
+            raise ValueError("Il file caricato è vuoto.")
+        info = inspect_file(file_bytes, file.filename or "documento")
+        return info
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore analisi file: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Errore durante l'analisi della struttura del file: {exc}",
+        )
+
 
 @app.post("/api/ingest")
 async def ingest_endpoint(
     title: str = Form(...),
-    text: str = Form(None),
-    file: UploadFile = File(None)
+    text: Optional[str] = Form(None),
+    file: Optional[UploadFile] = File(None),
+    examName: Optional[str] = Form(None),
+    startPage: Optional[int] = Form(None),
+    endPage: Optional[int] = Form(None),
+    sectionId: Optional[str] = Form(None),
 ):
-    """Extract content from file or text, call Gemini to generate flashcards, concepts, and quizzes."""
+    """Estrae il contenuto selezionato e genera il pacchetto di studio completo in italiano."""
     try:
         content_text = ""
-        
-        # 1. Extract content from either uploaded file or text input
+        page_count: Optional[int] = None
+        page_range: Optional[str] = None
+
         if file:
-            logger.info(f"Ingest request received for file: {file.filename}")
+            logger.info("Ingestione file: %s (sezione=%s, pp=%s-%s)", file.filename, sectionId, startPage, endPage)
             file_bytes = await file.read()
-            content_text = extract_text_from_file(file_bytes, file.filename)
+            if not file_bytes:
+                raise ValueError("Il file caricato è vuoto.")
+            extracted = extract_text_from_file(
+                file_bytes,
+                file.filename or "documento.txt",
+                start_page=startPage,
+                end_page=endPage,
+                section_id=sectionId,
+            )
+            content_text = extracted["text"]
+            page_count = extracted.get("pageCount")
+            page_range = extracted.get("pageRange")
         elif text:
-            logger.info("Ingest request received for text input")
-            content_text = text
+            logger.info("Ingestione testo incollato (%s caratteri)", len(text))
+            content_text = text.strip()
+            if content_text:
+                page_count = max(1, (len(content_text) + 2499) // 2500)
         else:
-            raise HTTPException(status_code=400, detail="Please upload a PDF/DOCX/TXT file or paste text content.")
-            
+            raise HTTPException(
+                status_code=400,
+                detail="Carica un file (PDF, .tex, .md, .txt, .docx) oppure incolla il testo degli appunti.",
+            )
+
         content_text = content_text.strip()
         if not content_text:
-            raise HTTPException(status_code=400, detail="The provided content is empty.")
-            
-        # 2. Smart Truncation
-        # If the content is extremely long, truncate it to stay within cost-effective limits
-        # and maintain premium quality AI summarization without context dilation.
-        is_truncated = False
-        if len(content_text) > MAX_CONTENT_CHARS:
-            logger.info(f"Content length ({len(content_text)} chars) exceeds limit ({MAX_CONTENT_CHARS}). Truncating.")
-            content_text = content_text[:MAX_CONTENT_CHARS] + "\n\n[Content truncated for study focus by Bilim AI]"
-            is_truncated = True
-            
-        # 3. Call Gemini to generate the study material
-        logger.info("Calling Gemini API...")
-        study_material = generate_study_material(title, content_text)
-        
-        # 4. Attach truncation flag to response
+            raise HTTPException(
+                status_code=400,
+                detail="Il contenuto estratto è vuoto. Seleziona un altro capitolo o verifica il file.",
+            )
+
+        content_for_ai, is_truncated = _smart_truncate(content_text)
+
+        study_material = generate_study_material(
+            title=title,
+            text_content=content_for_ai,
+            exam_name=examName,
+        )
+
         study_material["isTruncated"] = is_truncated
-        
-        logger.info("Ingestion completed successfully.")
+        study_material["sourceText"] = content_for_ai
+        if page_count is not None:
+            study_material["pageCount"] = page_count
+        if page_range:
+            study_material["pageRange"] = page_range
+
         return study_material
-        
+
     except ValueError as ve:
-        logger.warning(f"Validation error: {str(ve)}")
+        logger.warning("Errore di validazione ingest: %s", ve)
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        logger.error(f"Server error during ingestion: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Errore generazione materiale: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Generazione AI non riuscita: {exc}",
+        )
+
+
+@app.post("/api/lesson")
+async def lesson_endpoint(request: LessonRequest):
+    """Genera una Lezione Guidata interattiva in italiano per il capitolo attivo."""
+    try:
+        content_trimmed = request.content.strip()
+        if not content_trimmed:
+            raise ValueError("Il testo del capitolo è vuoto: impossibile generare la lezione.")
+        content_for_ai, _ = _smart_truncate(content_trimmed)
+        lesson = generate_guided_lesson(
+            exam_name=request.examName,
+            chapter_title=request.chapterTitle,
+            text_content=content_for_ai,
+            target_grade=request.targetGrade,
+        )
+        return lesson
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore generazione lezione: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Impossibile generare la Lezione Guidata: {exc}",
+        )
+
+
+@app.post("/api/tutor")
+async def tutor_endpoint(request: TutorRequest):
+    """Chat con il Tutor AI calmo e paziente, ancorato al materiale del corso/capitolo."""
+    try:
+        if not request.message.strip():
+            raise ValueError("Scrivi una domanda per il Tutor AI.")
+        context_for_ai, _ = _smart_truncate(request.contextText.strip())
+        reply = chat_with_tutor(
+            exam_name=request.examName,
+            chapter_title=request.chapterTitle,
+            context_text=context_for_ai,
+            message=request.message.strip(),
+            history=[item.model_dump() for item in request.history],
+            target_grade=request.targetGrade,
+        )
+        return {"reply": reply}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore Tutor AI: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Il Tutor AI ha riscontrato un problema temporaneo: {exc}",
+        )
+
+
+@app.post("/api/generate-practice")
+async def generate_practice_endpoint(request: PracticeExtrasRequest):
+    """Genera on-demand esercizi Cloze e domande di Simulazione Orale per un capitolo."""
+    try:
+        content_trimmed = request.content.strip()
+        if not content_trimmed:
+            raise ValueError("Nessun testo disponibile per generare gli esercizi.")
+        content_for_ai, _ = _smart_truncate(content_trimmed)
+        extras = generate_practice_extras(
+            title=request.title,
+            text_content=content_for_ai,
+            exam_name=request.examName,
+        )
+        return extras
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore generazione pratica: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Generazione esercizi non riuscita: {exc}",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Web Push Notifications & Vercel Cron
+# ---------------------------------------------------------------------------
+
+@app.get("/api/push/vapid-public-key")
+async def get_vapid_public_key():
+    """Restituisce la chiave pubblica VAPID al browser/PWA."""
+    return {
+        "publicKey": VAPID_PUBLIC_KEY,
+        "configured": is_push_configured(),
+    }
+
+
+@app.post("/api/push/subscribe")
+async def push_subscribe_endpoint(request: PushSubscribeRequest):
+    """Registra o aggiorna la sottoscrizione Web Push dello studente."""
+    try:
+        await save_subscription(request.model_dump())
+        return {"ok": True, "message": "Notifiche giornaliere attivate con successo."}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore salvataggio push subscription: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Errore salvataggio notifica: {exc}")
+
+
+@app.post("/api/push/unsubscribe")
+async def push_unsubscribe_endpoint(request: PushUnsubscribeRequest):
+    """Rimuove una sottoscrizione Web Push."""
+    try:
+        await remove_subscription(request.endpoint)
+        return {"ok": True}
+    except Exception as exc:
+        logger.error("Errore rimozione push subscription: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Errore disattivazione notifica: {exc}")
+
+
+@app.post("/api/push/test")
+async def push_test_endpoint(request: PushTestRequest):
+    """Invia subito una notifica Web Push di prova per verificare iOS/Desktop."""
+    if not is_push_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="Chiavi VAPID non configurate sul backend (imposta VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY).",
+        )
+
+    subs = await list_subscriptions()
+    if request.endpoint:
+        subs = [s for s in subs if (s.get("subscription") or {}).get("endpoint") == request.endpoint]
+
+    if not subs:
+        raise HTTPException(
+            status_code=404,
+            detail="Nessuna iscrizione Web Push attiva trovata per questo dispositivo.",
+        )
+
+    sent = 0
+    last_error = None
+    for record in subs:
+        exam_name = record.get("examName") or "il tuo prossimo esame"
+        chapter = record.get("todayChapter") or "un capitolo rapido"
+        pages = record.get("todayPages") or 12
+        material_id = record.get("materialId")
+        exam_id = record.get("examId")
+
+        deep_link = "/?screen=planner"
+        if material_id and exam_id:
+            deep_link = f"/?screen=quiz&examId={exam_id}&materialId={material_id}"
+
+        ok, status_code, err = send_web_push(
+            record,
+            title="UniStudy · Promemoria di prova",
+            body=f"{exam_name}: oggi {pages} pagine su «{chapter}». Fai un quiz veloce da 3 minuti!",
+            url=deep_link,
+        )
+        if ok:
+            sent += 1
+        else:
+            last_error = err
+            if status_code in (404, 410):
+                endpoint = (record.get("subscription") or {}).get("endpoint")
+                if endpoint:
+                    await remove_subscription(endpoint)
+
+    if sent == 0:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Invio notifica fallito: {last_error or 'errore sconosciuto'}",
+        )
+
+    return {"ok": True, "sent": sent}
+
+
+@app.api_route("/api/cron/daily-reminder", methods=["GET", "POST"])
+async def daily_reminder_cron(authorization: Optional[str] = Header(default=None)):
+    """
+    Endpoint chiamato da Vercel Cron ogni giorno.
+    Invia un promemoria amichevole con il capitolo del giorno e il link diretto al quiz.
+    """
+    if CRON_SECRET:
+        expected = f"Bearer {CRON_SECRET}"
+        if authorization != expected:
+            raise HTTPException(status_code=401, detail="Non autorizzato.")
+
+    if not is_push_configured():
+        return {"ok": False, "reason": "VAPID keys non configurate", "sent": 0}
+
+    subs = await list_subscriptions()
+    sent = 0
+    failed = 0
+    pruned = 0
+
+    for record in subs:
+        username = (record.get("username") or "").strip()
+        greeting = f"Ciao {username}! " if username and username.lower() != "studente" else ""
+        exam_name = record.get("examName") or "Piano di Studio"
+        chapter = record.get("todayChapter") or "il capitolo di oggi"
+        pages = record.get("todayPages") or 10
+        exam_id = record.get("examId")
+        material_id = record.get("materialId")
+
+        deep_link = "/?screen=planner"
+        if material_id and exam_id:
+            deep_link = f"/?screen=quiz&examId={exam_id}&materialId={material_id}"
+        elif exam_id:
+            deep_link = f"/?screen=planner&examId={exam_id}"
+
+        title = f"UniStudy · {exam_name}"
+        body = (
+            f"{greeting}Oggi bastano 10 minuti: «{chapter}» (~{pages} pagine) "
+            f"e un quiz rapido di ripasso."
+        )
+
+        ok, status_code, _ = send_web_push(record, title=title, body=body, url=deep_link)
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+            if status_code in (404, 410):
+                endpoint = (record.get("subscription") or {}).get("endpoint")
+                if endpoint:
+                    await remove_subscription(endpoint)
+                    pruned += 1
+
+    return {
+        "ok": True,
+        "total": len(subs),
+        "sent": sent,
+        "failed": failed,
+        "pruned": pruned,
+    }

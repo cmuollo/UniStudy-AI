@@ -113,9 +113,9 @@
 
 /* CUSTOM APP-LEVEL STYLING */
 
-/* Safe areas & Mobile Layout Containers */
+/* Safe areas & Responsive Mobile/Desktop Container */
 .safe-layout {
-  @apply max-w-md mx-auto min-h-screen pb-24 bg-background relative flex flex-col;
+  @apply max-w-md md:max-w-2xl mx-auto min-h-screen pb-24 bg-background relative flex flex-col;
 }
 
 /* Header with safe area notch support */

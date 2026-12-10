@@ -1,47 +1,86 @@
-# Bilim — AI-Powered Smart Study Platform
+# UniStudy AI — PWA Universitaria Multi-Esame (Scritto & Orale)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" />
-  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
-  <img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white" />
-  <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" />
-  <img src="https://img.shields.io/badge/PWA-5A0FC8?style=for-the-badge&logo=pwa&logoColor=white" />
-  <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwind-css&logoColor=white" />
-</p>
+**UniStudy AI** è una Progressive Web App 100% in italiano progettata per studenti universitari italiani (esami con prova scritta e orale, votazione `18–30L`, dimostrazioni formali, algoritmi, matematica e statistica).
 
-**Bilim** (from Kazakh *"knowledge"*) transforms any study material — PDFs, lecture notes, web articles, or plain text — into an interactive learning system powered by AI and spaced repetition. Upload once, and instantly get AI-generated summaries, flashcards, and quizzes tailored to your content.
-
-Built for students who want to study smarter, not longer.
+Costruita con **React 19 + TypeScript + Vite PWA + KaTeX + IndexedDB** sul frontend e **FastAPI + Google Gemini (`gemini-2.5-flash`) + Web Push** sul backend, pronta per il deploy su **Vercel** e l'installazione su **iPhone (Aggiungi a schermata Home), Android e Desktop**.
 
 ---
 
-## Key Features
+## Funzionalità Principali
 
-- **AI Study Generation** — Upload a PDF, paste text, or submit a URL. Gemini extracts key concepts, generates smart summaries, creates flashcards, and builds custom quizzes.
-- **3D Flashcards with Spaced Repetition** — Interactive card flip with KaTeX math rendering. Built-in SM-2 algorithm schedules reviews at optimal intervals for long-term retention.
-- **Boss Mode** — High-intensity review session targeting weak cards with a 3-second timer and auto-flip mechanics.
-- **Interactive Quizzes** — Timed, AI-generated quizzes with instant feedback, color-coded results, and detailed explanations.
-- **Progress Dashboard** — Track memory health, weekly activity charts, study streaks, and quiz scores.
-- **Offline-First PWA** — Fully installable on iOS, Android, and Desktop. All data stored locally in IndexedDB. No account required.
-- **Dark & Light Themes** — Beautifully crafted emerald-green design system with smooth animations.
+- **Workspace Multi-Esame**: gestisci più corsi contemporaneamente (es. *Data Science*, *Design & Analysis of Algorithms*, `+ Nuovo Esame`) con data Scritto, data Orale, obiettivo voto (`18–30L`) e capitoli separati.
+- **Caricamento Intelligente (PDF 400+ pagine, `.tex`, `.md`, `.txt`, `.docx`)**:
+  - Analizza automaticamente l'indice (TOC/intestazioni) o divide i PDF grandi in blocchi da 15 pagine, permettendo di estrarre e studiare **un singolo capitolo o intervallo di pagine**.
+  - Pulisce automaticamente il preambolo LaTeX dei file `.tex` preservando matematica KaTeX (`$...$`, `$$...$$`, `\[...\]`) e blocchi di codice.
+- **Lezione Guidata & Tutor AI Calmo**:
+  - *Lezione Guidata*: spiegazione strutturata in italiano (concetti chiave, intuizione pratica, formule KaTeX, esempio svolto ed errori comuni).
+  - *Tutor AI*: chat ancorata al capitolo/esame attivo con tono paziente, calmo e incoraggiante per sbloccare dimostrazioni e passaggi complessi.
+- **Active Recall Completo (SM-2)**:
+  - **Flashcard 3D** con algoritmo di ripetizione spaziata SM-2.
+  - **Quiz a Scelta Multipla** stile esame scritto con spiegazioni dettagliate.
+  - **Completamento (Cloze Deletion)** mirato a complessità asintotiche, teoremi, invarianti e formule.
+  - **Simulazione Orale** con domande realistiche da esame orale, risposta modello, punti chiave e autovalutazione `1–5` integrata in SM-2.
+  - **Ripasso Intensivo (Boss Mode)** con timer rapido da 3 secondi sui punti deboli.
+- **Piano di Studio Anti-Procrastinazione & Web Push**:
+  - Calcola le pagine/capitoli giornalieri da qui all'appello e include il timer **Avvio Rapido** da 10 minuti.
+  - Notifiche Web Push (VAPID) con cron giornaliero Vercel (`/api/cron/daily-reminder`) e deep-link diretto al quiz del giorno.
 
 ---
 
-## Tech Stack
+## Variabili d'Ambiente Richieste
 
-| Layer | Technology |
+Copia `.env.example` (per Vercel) o `backend/.env.example` (per sviluppo locale) in `.env`:
+
+| Variabile | Descrizione |
 |---|---|
-| **Frontend** | React 19, TypeScript, Vite 8 |
-| **Styling** | Tailwind CSS v4, shadcn/ui |
-| **State & Storage** | IndexedDB (`idb`), localStorage |
-| **PWA** | `vite-plugin-pwa`, Service Worker, Workbox |
-| **Math Rendering** | KaTeX |
-| **Backend** | FastAPI (Python 3.13) |
-| **AI** | Google Gemini API |
-| **Document Parsing** | PyMuPDF, python-docx, BeautifulSoup4 |
+| `GEMINI_API_KEY` | Chiave API Google Gemini (da Google AI Studio) — **obbligatoria** |
+| `VAPID_PUBLIC_KEY` | Chiave pubblica VAPID in Base64 URL-safe per Web Push |
+| `VAPID_PRIVATE_KEY` | Chiave privata VAPID per firmare le notifiche Push |
+| `VAPID_SUBJECT` | Contatto VAPID, es. `mailto:tuo@email.it` (default `mailto:admin@unistudy.local`) |
+| `CRON_SECRET` | Segreto per proteggere l'endpoint `/api/cron/daily-reminder` su Vercel |
+| `UPSTASH_REDIS_REST_URL` | *(Opzionale)* URL REST Upstash Redis per persistere le iscrizioni Push su Vercel serverless |
+| `UPSTASH_REDIS_REST_TOKEN` | *(Opzionale)* Token REST Upstash Redis |
+
+### Come generare le chiavi VAPID in 1 comando
+```bash
+python -m pip install py-vapid
+python -c "from py_vapid import Vapid; v = Vapid(); v.generate_keys(); print('VAPID_PUBLIC_KEY=' + v.public_key_urlsafe()); print('VAPID_PRIVATE_KEY=' + v.private_key_urlsafe())"
+```
 
 ---
 
-<!-- mk-studio:start -->
-<p align="center"><a href="https://www.mk-studio.xyz"><img src="https://img.shields.io/badge/MK_STUDIO-ideas%2C_shipped.-0A0A0C?style=flat-square&labelColor=0A0A0C&color=4CC2E8" alt="Built by MK Studio" height="20" /></a></p>
-<!-- mk-studio:end -->
+## Deploy su Vercel in 3 Step
+
+1. **Collega il repository su Vercel**: importa il repo su [vercel.com/new](https://vercel.com/new) (Vercel leggerà automaticamente [`vercel.json`](vercel.json), buildando `frontend/` e montando FastAPI su `/api/*` tramite [`api/index.py`](api/index.py)).
+2. **Imposta le Environment Variables** nelle impostazioni del progetto Vercel:
+   - `GEMINI_API_KEY`
+   - `VAPID_PUBLIC_KEY`
+   - `VAPID_PRIVATE_KEY`
+   - `CRON_SECRET`
+   *(Opzionale ma consigliato per le notifiche push in produzione serverless: aggiungi `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN`).*
+3. **Fai Deploy & Installa su iPhone/Desktop**:
+   - Dopo il deploy, apri l'URL su **iOS Safari**, tocca **Condividi → Aggiungi a schermata Home**, apri l'app dalla Home e attiva **Promemoria Giornaliero Push** in *Impostazioni*. Il cron Vercel invierà automaticamente il promemoria ogni mattina alle 08:00 UTC (`/api/cron/daily-reminder`).
+
+---
+
+## Sviluppo Locale
+
+### Backend (FastAPI)
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env  # Inserisci la tua GEMINI_API_KEY
+uvicorn app.main:app --reload --port 8000
+```
+
+### Frontend (React + Vite PWA)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+L'app sarà disponibile su `http://localhost:5173` e comunicherà automaticamente con `http://localhost:8000/api`.

@@ -1,3 +1,17 @@
+export type ExamColor = 'emerald' | 'teal' | 'indigo' | 'amber' | 'rose' | 'violet';
+
+export interface Exam {
+  id: string;
+  name: string;
+  code?: string;
+  writtenDate: string | null; // YYYY-MM-DD
+  oralDate: string | null;    // YYYY-MM-DD
+  targetGrade: string;        // '18'..'30', '30L'
+  totalPages?: number;
+  color: ExamColor;
+  createdAt: number;
+}
+
 export interface Concept {
   id: string;
   term: string;
@@ -18,36 +32,109 @@ export interface QuizQuestion {
   id: string;
   question: string;
   options: string[];
-  correct: number; // Index 0-3
+  correct: number; // Indice 0-3
   explanation: string;
+}
+
+export interface ClozeItem {
+  id: string;
+  statement: string;          // Contiene {{blank}}
+  answer: string;
+  acceptedAnswers: string[];
+  hint?: string;
+  explanation: string;
+  concept_id: string;
+}
+
+export interface OralQuestion {
+  id: string;
+  question: string;
+  followUp?: string;
+  keyPoints: string[];
+  idealAnswer: string;
+  concept_id: string;
+}
+
+export interface LessonSection {
+  heading: string;
+  explanation: string;
+  intuition: string;
+  formula?: string | null;
+}
+
+export interface GuidedLesson {
+  title: string;
+  intro: string;
+  estimatedMinutes: number;
+  keyConcepts: LessonSection[];
+  workedExample: string;
+  commonPitfalls: string[];
+  examTips: string[];
+  generatedAt: number;
 }
 
 export interface Material {
   id: string;
+  examId: string;
   title: string;
   summary: string;
   concepts: Concept[];
   flashcards: Flashcard[];
   quiz: QuizQuestion[];
-  createdAt: number; // Timestamp
-  isTruncated?: boolean; // If smart truncated
+  clozeItems?: ClozeItem[];
+  oralQuestions?: OralQuestion[];
+  guidedLesson?: GuidedLesson;
+  sourceText?: string;
+  pageRange?: string;
+  pageCount?: number;
+  completed?: boolean;
+  createdAt: number;
+  isTruncated?: boolean;
 }
 
 export interface CardState {
   card_id: string;
   material_id: string;
+  itemType?: 'flashcard' | 'oral';
   difficulty: 'missed' | 'shaky' | 'known' | null;
-  nextReview: number; // Timestamp
+  nextReview: number; // Timestamp ms
   reviewCount: number;
   intervalDays: number;
+  easeFactor?: number;
+  repetitions?: number;
+  lastQuality?: number;
 }
 
 export interface QuizHistory {
   id: string;
   material_id: string;
   score: number; // 0-5
-  date: number; // Timestamp
-  weakConcepts: string[]; // Concept IDs missed
+  date: number;
+  weakConcepts: string[];
+}
+
+export interface ChatMessage {
+  id: string;
+  examId: string;
+  materialId: string | null;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+}
+
+export interface DocumentSection {
+  id: string;
+  title: string;
+  startPage: number;
+  endPage: number;
+  charCount?: number;
+}
+
+export interface InspectFileResult {
+  filename: string;
+  fileType: string;
+  totalPages: number;
+  sections: DocumentSection[];
 }
 
 export interface UserStats {
@@ -56,4 +143,7 @@ export interface UserStats {
   totalCardsReviewed: number;
   totalQuizzesTaken: number;
   bossSessionsCompleted: number;
+  totalOralReviews?: number;
+  totalClozeCompleted?: number;
+  focusSessionsCompleted?: number;
 }

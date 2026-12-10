@@ -1,56 +1,124 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Material, UserStats } from '../types';
-import { getMaterials, getUserStats } from '../db/db';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { Exam, Material, UserStats } from '../types';
+import { getExams, getMaterials, getUserStats } from '../db/db';
 
-export type ScreenType = 
-  | 'home' 
-  | 'upload' 
-  | 'progress' 
-  | 'settings' 
-  | 'detail' 
-  | 'flashcards' 
-  | 'quiz' 
+export type ScreenType =
+  | 'home'
+  | 'planner'
+  | 'upload'
+  | 'progress'
+  | 'settings'
+  | 'detail'
+  | 'lesson'
+  | 'tutor'
+  | 'flashcards'
+  | 'quiz'
+  | 'cloze'
+  | 'oral'
   | 'boss'
   | 'card-editor';
+
+const ACTIVE_EXAM_KEY = 'unistudy_active_exam_id';
 
 interface AppContextProps {
   currentScreen: ScreenType;
   screenHistory: ScreenType[];
   navigateTo: (screen: ScreenType) => void;
   goBack: () => void;
+  exams: Exam[];
+  activeExamId: string | null;
+  activeExam: Exam | null;
+  setActiveExamId: (examId: string | null) => void;
+  refreshExams: () => Promise<void>;
+  materials: Material[];
+  examMaterials: Material[];
   activeMaterial: Material | null;
   setActiveMaterial: (material: Material | null) => void;
+  refreshMaterials: () => Promise<void>;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
-  materials: Material[];
-  refreshMaterials: () => Promise<void>;
   stats: UserStats;
   refreshStats: () => void;
 }
 
 const AppContext = createContext<AppContextProps | undefined>(undefined);
 
+const VALID_SCREENS: ScreenType[] = [
+  'home',
+  'planner',
+  'upload',
+  'progress',
+  'settings',
+  'detail',
+  'lesson',
+  'tutor',
+  'flashcards',
+  'quiz',
+  'cloze',
+  'oral',
+  'boss',
+  'card-editor',
+];
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
   const [screenHistory, setScreenHistory] = useState<ScreenType[]>([]);
-  const [activeMaterial, setActiveMaterialState] = useState<Material | null>(null);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [activeExamId, setActiveExamIdState] = useState<string | null>(() => {
+    return localStorage.getItem(ACTIVE_EXAM_KEY);
+  });
   const [materials, setMaterials] = useState<Material[]>([]);
+  const [activeMaterial, setActiveMaterialState] = useState<Material | null>(null);
   const [stats, setStats] = useState<UserStats>(getUserStats());
-  
-  // Theme state
+
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('bilim_theme');
     if (saved === 'light' || saved === 'dark') return saved;
-    // Prefer dark mode out of the box if system prefers, otherwise light
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
 
-  // Load materials on startup
   useEffect(() => {
-    refreshMaterials();
+    const init = async () => {
+      const [loadedExams, loadedMaterials] = await Promise.all([getExams(), getMaterials()]);
+      loadedMaterials.sort((a, b) => b.createdAt - a.createdAt);
+      setExams(loadedExams);
+      setMaterials(loadedMaterials);
+
+      // Gestione deep-link da notifiche Web Push o PWA shortcuts
+      const params = new URLSearchParams(window.location.search);
+      const qScreen = params.get('screen') as ScreenType | null;
+      const qExamId = params.get('examId');
+      const qMaterialId = params.get('materialId');
+
+      let resolvedExamId = activeExamId;
+      if (qExamId && loadedExams.some((e) => e.id === qExamId)) {
+        resolvedExamId = qExamId;
+      } else if (!resolvedExamId || !loadedExams.some((e) => e.id === resolvedExamId)) {
+        resolvedExamId = loadedExams[0]?.id ?? null;
+      }
+
+      if (resolvedExamId) {
+        setActiveExamIdState(resolvedExamId);
+        localStorage.setItem(ACTIVE_EXAM_KEY, resolvedExamId);
+      }
+
+      if (qMaterialId) {
+        const targetMat = loadedMaterials.find((m) => m.id === qMaterialId);
+        if (targetMat) {
+          setActiveMaterialState(targetMat);
+          setActiveExamIdState(targetMat.examId);
+          localStorage.setItem(ACTIVE_EXAM_KEY, targetMat.examId);
+        }
+      }
+
+      if (qScreen && VALID_SCREENS.includes(qScreen)) {
+        setCurrentScreen(qScreen);
+      }
+    };
+
+    init().catch((err) => console.error('Errore inizializzazione dati locali', err));
   }, []);
 
-  // Sync theme with HTML class
   useEffect(() => {
     const root = window.document.documentElement;
     if (theme === 'dark') {
@@ -61,22 +129,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('bilim_theme', theme);
   }, [theme]);
 
+  const setActiveExamId = (examId: string | null) => {
+    setActiveExamIdState(examId);
+    if (examId) {
+      localStorage.setItem(ACTIVE_EXAM_KEY, examId);
+    } else {
+      localStorage.removeItem(ACTIVE_EXAM_KEY);
+    }
+  };
+
+  const refreshExams = async () => {
+    try {
+      const loaded = await getExams();
+      setExams(loaded);
+      if (loaded.length === 0) {
+        setActiveExamId(null);
+      } else if (!activeExamId || !loaded.some((e) => e.id === activeExamId)) {
+        setActiveExamId(loaded[0].id);
+      }
+    } catch (err) {
+      console.error('Errore aggiornamento esami', err);
+    }
+  };
+
   const refreshMaterials = async () => {
     try {
       const data = await getMaterials();
-      // Sort: newest first
       data.sort((a, b) => b.createdAt - a.createdAt);
       setMaterials(data);
-      
-      // If active material was updated, refresh its reference
+
       if (activeMaterial) {
-        const updated = data.find(m => m.id === activeMaterial.id);
-        if (updated) {
-          setActiveMaterialState(updated);
-        }
+        const updated = data.find((m) => m.id === activeMaterial.id);
+        setActiveMaterialState(updated || null);
       }
     } catch (err) {
-      console.error('Failed to load materials from IndexedDB', err);
+      console.error('Errore caricamento materiali da IndexedDB', err);
     }
   };
 
@@ -85,20 +172,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleTheme = () => {
-    setTheme(prev => prev === 'light' ? 'dark' : 'light');
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
 
   const navigateTo = (screen: ScreenType) => {
-    setScreenHistory(prev => [...prev, currentScreen]);
-    setCurrentScreen(screen);
-    // Smooth scroll to top of page
+    if (screen !== currentScreen) {
+      setScreenHistory((prev) => [...prev, currentScreen]);
+      setCurrentScreen(screen);
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   const goBack = () => {
     if (screenHistory.length > 0) {
       const prev = screenHistory[screenHistory.length - 1];
-      setScreenHistory(prevHistory => prevHistory.slice(0, -1));
+      setScreenHistory((prevHistory) => prevHistory.slice(0, -1));
       setCurrentScreen(prev);
       window.scrollTo({ top: 0, behavior: 'instant' });
     } else {
@@ -110,6 +198,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveMaterialState(material);
   };
 
+  const activeExam = useMemo(
+    () => exams.find((e) => e.id === activeExamId) ?? exams[0] ?? null,
+    [exams, activeExamId]
+  );
+
+  const examMaterials = useMemo(() => {
+    if (!activeExam) return materials;
+    return materials.filter((m) => m.examId === activeExam.id);
+  }, [materials, activeExam]);
+
   return (
     <AppContext.Provider
       value={{
@@ -117,12 +215,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         screenHistory,
         navigateTo,
         goBack,
+        exams,
+        activeExamId: activeExam?.id ?? null,
+        activeExam,
+        setActiveExamId,
+        refreshExams,
+        materials,
+        examMaterials,
         activeMaterial,
         setActiveMaterial,
+        refreshMaterials,
         theme,
         toggleTheme,
-        materials,
-        refreshMaterials,
         stats,
         refreshStats,
       }}
@@ -135,7 +239,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 export const useApp = () => {
   const context = useContext(AppContext);
   if (!context) {
-    throw new Error('useApp must be used within an AppProvider');
+    throw new Error('useApp deve essere usato dentro AppProvider');
   }
   return context;
 };

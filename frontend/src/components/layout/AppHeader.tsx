@@ -1,22 +1,27 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { 
-  ArrowLeft01Icon, 
-  Settings01Icon, 
-  Sun03Icon, 
-  Moon02Icon, 
-  FireIcon 
+import {
+  ArrowLeft01Icon,
+  Settings01Icon,
+  Sun03Icon,
+  Moon02Icon,
+  FireIcon,
 } from '@/components/ui/icons';
 
 export const AppHeader: React.FC = () => {
-  const { currentScreen, goBack, navigateTo, theme, toggleTheme, stats, activeMaterial } = useApp();
+  const { currentScreen, goBack, navigateTo, theme, toggleTheme, stats, activeMaterial, activeExam } =
+    useApp();
 
   const isInnerScreen = [
-    'detail', 
-    'flashcards', 
-    'quiz', 
-    'boss', 
-    'settings'
+    'detail',
+    'lesson',
+    'tutor',
+    'flashcards',
+    'quiz',
+    'cloze',
+    'oral',
+    'boss',
+    'settings',
   ].includes(currentScreen);
 
   const getTitle = () => {
@@ -24,64 +29,75 @@ export const AppHeader: React.FC = () => {
       case 'home':
         return (
           <span className="font-heading font-extrabold text-2xl tracking-tight bg-gradient-to-r from-emerald-600 to-teal-500 bg-clip-text text-transparent dark:from-emerald-400 dark:to-teal-300">
-            Bilim
+            UniStudy
           </span>
         );
+      case 'planner':
+        return 'Piano di Studio';
       case 'upload':
-        return 'Upload';
+        return 'Carica Materiale';
       case 'progress':
-        return 'Progress';
+        return 'Progressi';
       case 'settings':
-        return 'Settings';
+        return 'Impostazioni';
       case 'detail':
-        return activeMaterial ? activeMaterial.title : 'Material';
+        return activeMaterial ? activeMaterial.title : 'Capitolo';
+      case 'lesson':
+        return 'Lezione Guidata';
+      case 'tutor':
+        return activeExam ? `Tutor AI · ${activeExam.name}` : 'Tutor AI';
       case 'flashcards':
-        return 'Flashcards';
+        return 'Flashcard';
       case 'quiz':
-        return 'Quick Quiz';
+        return 'Quiz Rapido';
+      case 'cloze':
+        return 'Completamento';
+      case 'oral':
+        return 'Simulazione Orale';
       case 'boss':
-        return '🔥 Boss Mode';
+        return 'Ripasso Intensivo';
+      case 'card-editor':
+        return 'Modifica Schede';
       default:
-        return 'Bilim';
+        return 'UniStudy';
     }
   };
 
   return (
-    <header className="safe-header sticky top-0 z-50 flex items-center justify-between w-full px-4 py-3 bg-background/80 backdrop-blur-md border-b border-border/40 select-none">
+    <header className="safe-header sticky top-0 z-50 flex items-center justify-between w-full px-4 py-3 bg-background/85 backdrop-blur-md border-b border-border/40 select-none">
       <div className="flex items-center gap-3 min-w-0 flex-1">
-        {isInnerScreen ? (
+        {isInnerScreen && (
           <button
             onClick={goBack}
             className="flex items-center justify-center p-2 rounded-xl bg-muted/40 hover:bg-muted/80 text-foreground transition-all cursor-pointer"
-            aria-label="Go back"
+            aria-label="Torna indietro"
           >
             <ArrowLeft01Icon size={20} strokeWidth={1.5} />
           </button>
-        ) : null}
-        
-        <h1 className="font-heading font-bold text-lg text-foreground truncate max-w-[200px]">
+        )}
+
+        <h1 className="font-heading font-bold text-lg text-foreground truncate max-w-[230px] md:max-w-[380px]">
           {getTitle()}
         </h1>
       </div>
 
       <div className="flex items-center gap-2">
-        {/* Streak Flame Badge */}
         {stats.streak > 0 && (
-          <div 
+          <div
             onClick={() => navigateTo('progress')}
             className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-500/10 dark:bg-orange-500/15 border border-orange-500/20 text-orange-600 dark:text-orange-400 cursor-pointer hover:scale-105 active:scale-95 transition-all select-none"
-            title="Your Daily Study Streak!"
+            title="La tua serie giornaliera di studio"
           >
             <FireIcon size={16} strokeWidth={2.0} className="fill-orange-500 text-orange-500 animate-pulse-fire" />
-            <span className="text-xs font-bold font-sans">{stats.streak}d</span>
+            <span className="text-xs font-bold font-sans">{stats.streak}g</span>
           </div>
         )}
 
-        {/* Theme Toggle */}
         <button
           onClick={toggleTheme}
           className="flex items-center justify-center p-2 rounded-xl hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-all cursor-pointer"
-          aria-label="Toggle Theme"
+          aria-label="Cambia tema chiaro/scuro"
+          title="Cambia tema"
         >
           {theme === 'dark' ? (
             <Sun03Icon size={20} strokeWidth={1.5} className="text-amber-400" />
@@ -90,12 +106,12 @@ export const AppHeader: React.FC = () => {
           )}
         </button>
 
-        {/* Settings gear (only on main screens) */}
         {!isInnerScreen && (
           <button
             onClick={() => navigateTo('settings')}
             className="flex items-center justify-center p-2 rounded-xl hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-all cursor-pointer"
-            aria-label="Open Settings"
+            aria-label="Apri impostazioni"
+            title="Impostazioni"
           >
             <Settings01Icon size={20} strokeWidth={1.5} />
           </button>
