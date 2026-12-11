@@ -437,9 +437,9 @@ export const RichStudyRenderer: React.FC<RichStudyRendererProps> = ({
           }
 
           return (
-            <p key={`${idx}-${bIdx}`} className="text-sm">
+            <div key={`${idx}-${bIdx}`} className="text-sm">
               <MixedTextRenderer text={trimmed} />
-            </p>
+            </div>
           );
         });
       })}

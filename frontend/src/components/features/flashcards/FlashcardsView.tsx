@@ -72,7 +72,7 @@ export const FlashcardsView: React.FC = () => {
 
   useEffect(() => {
     loadCards();
-  }, [activeMaterial, isShuffle]);
+  }, [activeMaterial?.id, activeMaterial?.flashcards?.length, isShuffle]);
 
   useEffect(() => {
     return () => {

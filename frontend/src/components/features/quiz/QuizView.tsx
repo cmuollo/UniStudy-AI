@@ -35,7 +35,7 @@ export const QuizView: React.FC = () => {
     setIsAnswered(false);
     setMissedConceptIds([]);
     setStartTime(Date.now());
-  }, [activeMaterial]);
+  }, [activeMaterial?.id]);
 
   if (!activeMaterial) return null;
 

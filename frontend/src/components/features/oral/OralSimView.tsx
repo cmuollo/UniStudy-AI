@@ -82,7 +82,7 @@ export const OralSimView: React.FC = () => {
       setCompletedCount(0);
     };
     load();
-  }, [activeMaterial]);
+  }, [activeMaterial?.id, activeMaterial?.oralQuestions?.length]);
 
   if (!activeMaterial) {
     return (

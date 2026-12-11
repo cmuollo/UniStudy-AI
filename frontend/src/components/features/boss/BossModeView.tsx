@@ -49,7 +49,7 @@ export const BossModeView: React.FC = () => {
 
   useEffect(() => {
     loadWeakCards();
-  }, [activeMaterial]);
+  }, [activeMaterial?.id]);
 
   useEffect(() => {
     if (weakCards.length === 0 || currentIndex >= weakCards.length) return;

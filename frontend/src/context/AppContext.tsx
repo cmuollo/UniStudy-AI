@@ -219,6 +219,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const goBack = () => {
+    if (currentScreen === 'unit-hub') {
+      setScreenHistory((prev) =>
+        prev.filter(
+          (s) =>
+            ![
+              'lesson',
+              'tutor',
+              'flashcards',
+              'quiz',
+              'cloze',
+              'oral',
+              'boss',
+              'card-editor',
+            ].includes(s)
+        )
+      );
+      setCurrentScreen('detail');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+
+    if (currentScreen === 'detail') {
+      setScreenHistory([]);
+      setCurrentScreen('home');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+
     if (screenHistory.length > 0) {
       const prev = screenHistory[screenHistory.length - 1];
       setScreenHistory((prevHistory) => prevHistory.slice(0, -1));
