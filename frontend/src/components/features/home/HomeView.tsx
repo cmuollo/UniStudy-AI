@@ -145,7 +145,7 @@ export const HomeView: React.FC = () => {
     : EXAM_GRADIENTS.blue;
 
   return (
-    <div className="flex-1 p-4 relative font-sans max-w-3xl mx-auto w-full">
+    <div className="flex-1 p-4 safe-page-bottom relative font-sans max-w-3xl mx-auto w-full min-w-0">
       {studentName && (
         <p className="text-xs font-bold text-muted-foreground mb-3 px-1">
           Bentornato, <span className="text-foreground">{studentName}</span>

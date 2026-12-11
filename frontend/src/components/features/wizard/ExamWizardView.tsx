@@ -437,7 +437,7 @@ export const ExamWizardView: React.FC = () => {
     totalDraftPages > 0 ? Math.max(4, Math.ceil(totalDraftPages / Math.max(1, deadlineDays))) : 0;
 
   return (
-    <div className="flex-1 p-4 md:p-6 max-w-md md:max-w-2xl mx-auto w-full font-sans space-y-5">
+    <div className="flex-1 p-4 md:p-6 max-w-md md:max-w-2xl mx-auto w-full min-w-0 font-sans space-y-5 safe-page-bottom overflow-x-clip">
       {/* Barra progresso Wizard */}
       <div className="space-y-2 select-none">
         <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
@@ -481,7 +481,7 @@ export const ExamWizardView: React.FC = () => {
               }
             }}
             placeholder="Cerca esame (es. Machine Learning, Cybersecurity...)"
-            className="w-full px-4 py-3 rounded-2xl border border-border bg-card text-sm font-medium focus:outline-none focus:border-primary"
+            className="w-full max-w-full min-w-0 box-border px-4 py-3 rounded-2xl border border-border bg-card text-sm font-medium focus:outline-none focus:border-primary"
           />
 
           {/* Filtro curriculum */}
@@ -552,7 +552,7 @@ export const ExamWizardView: React.FC = () => {
                 if (e.target.value.trim()) setSelectedCourse(null);
               }}
               placeholder="Nome dell'esame..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:border-primary"
+              className="w-full max-w-full min-w-0 box-border px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:border-primary"
             />
             {customExamName.trim() && (
               <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
@@ -621,23 +621,43 @@ export const ExamWizardView: React.FC = () => {
           </div>
 
           {deadlineChoice === 'custom' && (
-            <div className="p-4 rounded-2xl bg-card border border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-foreground">Data Prova Scritta</label>
+            <div className="p-4 rounded-2xl bg-card border border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-full min-w-0">
+              <div className="space-y-1 min-w-0">
+                <label htmlFor="wizard-written-date" className="text-xs font-bold text-foreground block">
+                  Data Prova Scritta
+                </label>
                 <input
+                  id="wizard-written-date"
                   type="date"
                   value={writtenDate}
                   onChange={(e) => setWrittenDate(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-border bg-background text-sm"
+                  onClick={(e) => {
+                    try {
+                      (e.currentTarget as HTMLInputElement).showPicker?.();
+                    } catch {
+                      // Browser senza showPicker programmato
+                    }
+                  }}
+                  className="w-full max-w-full min-w-0 box-border px-3 py-2.5 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:border-primary"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-foreground">Data Orale (opzionale)</label>
+              <div className="space-y-1 min-w-0">
+                <label htmlFor="wizard-oral-date" className="text-xs font-bold text-foreground block">
+                  Data Orale
+                </label>
                 <input
+                  id="wizard-oral-date"
                   type="date"
                   value={oralDate}
                   onChange={(e) => setOralDate(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-border bg-background text-sm"
+                  onClick={(e) => {
+                    try {
+                      (e.currentTarget as HTMLInputElement).showPicker?.();
+                    } catch {
+                      // Browser senza showPicker programmato
+                    }
+                  }}
+                  className="w-full max-w-full min-w-0 box-border px-3 py-2.5 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:border-primary"
                 />
               </div>
             </div>
@@ -946,7 +966,7 @@ export const ExamWizardView: React.FC = () => {
               value={newUnitTitle}
               onChange={(e) => setNewUnitTitle(e.target.value)}
               placeholder="Aggiungi un altro argomento..."
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-border bg-card text-xs focus:outline-none focus:border-primary"
+              className="flex-1 min-w-0 w-full max-w-full box-border px-3.5 py-2.5 rounded-xl border border-border bg-card text-xs focus:outline-none focus:border-primary"
             />
             <button
               type="button"

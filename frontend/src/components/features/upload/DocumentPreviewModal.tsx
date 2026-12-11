@@ -4,6 +4,7 @@ import {
   getDocumentSectionText,
   renderPdfPageThumbnail,
 } from '../../../services/clientParser';
+import { MixedTextRenderer } from '../../ui/MathRenderer';
 import {
   BookOpen01Icon,
   Cancel01Icon,
@@ -254,7 +255,18 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     for (const sec of doc.sections) {
       const raw = getDocumentSectionText(doc, sec.id);
       const flat = raw.replace(/\s+/g, ' ').trim();
-      map[sec.id] = flat.length > 220 ? `${flat.slice(0, 220)}…` : flat;
+      if (flat.length <= 220) {
+        map[sec.id] = flat;
+      } else {
+        let cut = flat.slice(0, 220);
+        // Evita di tagliare a metà una formula $...$ o $$...$$
+        const dollarCount = (cut.match(/(?<!\\)\$/g) || []).length;
+        if (dollarCount % 2 === 1) {
+          const lastDollar = cut.lastIndexOf('$');
+          if (lastDollar > 20) cut = cut.slice(0, lastDollar).trim();
+        }
+        map[sec.id] = `${cut}…`;
+      }
     }
     return map;
   }, [doc]);
@@ -440,7 +452,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                               : 'border-border/70 bg-card text-foreground/85 hover:border-blue-400'
                           }`}
                         >
-                          <span className="truncate max-w-[200px]">{sec.title}</span>
+                          <span className="truncate max-w-[200px]">
+                            <MixedTextRenderer text={sec.title} />
+                          </span>
+                          {sec.excludedByDefault && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-bold">
+                              Scartata
+                            </span>
+                          )}
                           <span
                             className={`text-[10px] px-1.5 py-0.5 rounded-md ${
                               active
@@ -537,16 +556,23 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-extrabold text-foreground truncate">
-                            {sec.title}
+                            <MixedTextRenderer text={sec.title} />
                           </span>
-                          <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                            ~pp. {sec.startPage}–{sec.endPage}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {sec.excludedByDefault && (
+                              <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">
+                                Scartata
+                              </span>
+                            )}
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                              ~pp. {sec.startPage}–{sec.endPage}
+                            </span>
+                          </div>
                         </div>
                         {snippet && (
-                          <p className="text-[11px] text-muted-foreground mt-1.5 line-clamp-2 leading-relaxed">
-                            {snippet}
-                          </p>
+                          <div className="text-[11px] text-muted-foreground mt-1.5 line-clamp-2 leading-relaxed">
+                            <MixedTextRenderer text={snippet} />
+                          </div>
                         )}
                       </div>
                     </button>

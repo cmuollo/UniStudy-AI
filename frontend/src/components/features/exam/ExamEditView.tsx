@@ -187,7 +187,7 @@ export const ExamEditView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 p-4 md:p-6 max-w-md md:max-w-2xl mx-auto w-full font-sans space-y-6 pb-20">
+    <div className="flex-1 p-4 md:p-6 max-w-md md:max-w-2xl mx-auto w-full min-w-0 font-sans space-y-6 safe-page-bottom overflow-x-clip">
       <div>
         <h2 className="font-heading font-extrabold text-2xl text-foreground">
           Impostazioni Esame
@@ -204,34 +204,57 @@ export const ExamEditView: React.FC = () => {
       )}
 
       {/* Nome & Date */}
-      <div className="p-5 rounded-3xl bg-card border border-border/50 space-y-4">
-        <div className="space-y-1">
-          <label className="text-xs font-bold text-foreground">Nome esame</label>
+      <div className="p-5 rounded-3xl bg-card border border-border/50 space-y-4 min-w-0">
+        <div className="space-y-1 min-w-0">
+          <label htmlFor="edit-exam-name" className="text-xs font-bold text-foreground block">
+            Nome esame
+          </label>
           <input
+            id="edit-exam-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm font-semibold focus:outline-none focus:border-primary"
+            className="w-full max-w-full min-w-0 box-border px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm font-semibold focus:outline-none focus:border-primary"
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-foreground">Data Prova Scritta</label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+          <div className="space-y-1 min-w-0">
+            <label htmlFor="edit-written-date" className="text-xs font-bold text-foreground block">
+              Data Prova Scritta
+            </label>
             <input
+              id="edit-written-date"
               type="date"
               value={writtenDate}
               onChange={(e) => setWrittenDate(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-border bg-background text-sm"
+              onClick={(e) => {
+                try {
+                  (e.currentTarget as HTMLInputElement).showPicker?.();
+                } catch {
+                  // Ignora su browser senza showPicker
+                }
+              }}
+              className="w-full max-w-full min-w-0 box-border px-3 py-2.5 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:border-primary"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-foreground">Data Orale</label>
+          <div className="space-y-1 min-w-0">
+            <label htmlFor="edit-oral-date" className="text-xs font-bold text-foreground block">
+              Data Orale
+            </label>
             <input
+              id="edit-oral-date"
               type="date"
               value={oralDate}
               onChange={(e) => setOralDate(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-border bg-background text-sm"
+              onClick={(e) => {
+                try {
+                  (e.currentTarget as HTMLInputElement).showPicker?.();
+                } catch {
+                  // Ignora su browser senza showPicker
+                }
+              }}
+              className="w-full max-w-full min-w-0 box-border px-3 py-2.5 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:border-primary"
             />
           </div>
         </div>

@@ -212,7 +212,7 @@ export const StudyHubView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 p-4 font-sans max-w-md md:max-w-2xl mx-auto w-full">
+    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full">
       {/* TITOLO & METADATI */}
       <div className="mb-5">
         {activeExam && (

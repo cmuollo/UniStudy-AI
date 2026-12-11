@@ -182,7 +182,7 @@ export const ExamPathView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 w-full max-w-5xl mx-auto px-4 pt-4 pb-28 font-sans">
+    <div className="flex-1 w-full max-w-5xl mx-auto px-4 pt-4 safe-page-bottom font-sans">
       <div className="grid grid-cols-1 lg:grid-cols-[350px_1fr] gap-6 items-start">
         {/* COLONNA SINISTRA: RIEPILOGO ESAME */}
         <div className="space-y-3 lg:sticky lg:top-20">

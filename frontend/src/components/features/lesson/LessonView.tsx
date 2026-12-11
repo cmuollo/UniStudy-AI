@@ -124,7 +124,7 @@ export const LessonView: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 p-4 font-sans max-w-md md:max-w-2xl mx-auto w-full space-y-5">
+    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full space-y-5">
       {/* HEADER LEZIONE */}
       <div className="p-5 rounded-3xl bg-gradient-to-br from-blue-600 to-blue-800 dark:from-blue-700 dark:to-slate-900 border border-blue-400/20 text-white shadow-md">
         <div className="flex items-center justify-between gap-2 mb-2">

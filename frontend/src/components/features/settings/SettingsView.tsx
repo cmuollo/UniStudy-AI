@@ -181,7 +181,7 @@ export const SettingsView: React.FC = () => {
   const showIOSGuide = isIOSDevice() && !isStandalonePWA();
 
   return (
-    <div className="flex-1 p-4 font-sans max-w-md md:max-w-xl mx-auto w-full select-none space-y-5">
+    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-xl mx-auto w-full min-w-0 select-none space-y-5 overflow-x-clip">
       <div>
         <h2 className="font-heading font-extrabold text-2xl text-foreground mb-1 tracking-tight">
           Impostazioni
@@ -207,7 +207,7 @@ export const SettingsView: React.FC = () => {
             value={username}
             onChange={(e) => handleNameChange(e.target.value)}
             placeholder="Il tuo nome..."
-            className="w-full px-4 py-3 rounded-2xl border border-border/80 bg-background text-foreground focus:outline-none focus:border-primary text-sm shadow-sm font-semibold"
+            className="w-full max-w-full min-w-0 box-border px-4 py-3 rounded-2xl border border-border/80 bg-background text-foreground focus:outline-none focus:border-primary text-sm shadow-sm font-semibold"
           />
         </div>
       </div>
