@@ -119,9 +119,24 @@ export const ExamWizardView: React.FC = () => {
   }, []);
 
   const curriculaList = useMemo(() => {
-    const set = new Set<string>();
-    catalog.forEach((c) => c.curricula?.forEach((cur) => set.add(cur)));
-    return ['Tutti', ...Array.from(set)];
+    const preferredOrder = [
+      '1° Anno Comune',
+      'Artificial Intelligence and Intelligent Robotics',
+      'Cybersecurity',
+      'Enterprise Software Architectures',
+      'IoT and Embedded Systems',
+      'A scelta (Tutti i Curricula)',
+    ];
+    const present = new Set<string>();
+    catalog.forEach((c) => c.curricula?.forEach((cur) => present.add(cur)));
+    const ordered: string[] = [];
+    for (const item of preferredOrder) {
+      if (present.has(item)) {
+        ordered.push(item);
+        present.delete(item);
+      }
+    }
+    return ['Tutti', ...ordered, ...Array.from(present).sort((a, b) => a.localeCompare(b, 'it'))];
   }, [catalog]);
 
   const filteredCatalog = useMemo(() => {
@@ -505,7 +520,12 @@ export const ExamWizardView: React.FC = () => {
                   <div className="min-w-0">
                     <span className="block text-sm font-bold truncate">{course.name}</span>
                     <span className="block text-[11px] text-muted-foreground truncate">
-                      {[course.code, course.cfu ? `${course.cfu} CFU` : '', course.semester]
+                      {[
+                        course.year,
+                        course.code,
+                        course.cfu ? `${course.cfu} CFU` : '',
+                        course.semester,
+                      ]
                         .filter(Boolean)
                         .join(' · ')}
                     </span>

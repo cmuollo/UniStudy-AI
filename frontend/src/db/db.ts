@@ -52,6 +52,8 @@ const DB_NAME = 'bilim_db';
 const DB_VERSION = 3;
 const STUDENT_NAME_KEY = 'unistudy_user_name';
 const ACTIVE_EXAM_KEY = 'unistudy_active_exam_id';
+const CATALOG_VERSION_KEY = 'unistudy_catalog_version';
+const CATALOG_VERSION = 'ie227-2026-v2';
 
 function futureDateISO(daysFromNow: number): string {
   const d = new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
@@ -129,14 +131,23 @@ export async function getDB(): Promise<IDBPDatabase<UniStudyDB>> {
       },
     });
 
-    // Popola catalogo corsi UNISA se vuoto
+    // Popola o aggiorna il catalogo UNISA preservando eventuali corsi personalizzati
+    const currentCatalogVer = localStorage.getItem(CATALOG_VERSION_KEY);
     const catalogCount = await db.count('catalog_courses');
-    if (catalogCount === 0 && Array.isArray(unisaCatalogData)) {
+    if ((catalogCount === 0 || currentCatalogVer !== CATALOG_VERSION) && Array.isArray(unisaCatalogData)) {
+      const existingCourses = await db.getAll('catalog_courses');
       const tx = db.transaction('catalog_courses', 'readwrite');
+      const store = tx.objectStore('catalog_courses');
+      for (const existing of existingCourses) {
+        if (!existing.isCustom) {
+          await store.delete(existing.id);
+        }
+      }
       for (const course of unisaCatalogData as CatalogCourse[]) {
-        await tx.objectStore('catalog_courses').put(course);
+        await store.put(course);
       }
       await tx.done;
+      localStorage.setItem(CATALOG_VERSION_KEY, CATALOG_VERSION);
     }
 
     // Migra eventuali vecchi materiali orfani senza examId
