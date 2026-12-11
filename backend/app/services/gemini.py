@@ -132,7 +132,7 @@ def _get_client() -> genai.Client:
         raise ValueError(
             "Chiave GEMINI_API_KEY non configurata nelle variabili d'ambiente (.env)."
         )
-    return genai.Client(api_key=GEMINI_API_KEY)
+    return genai.Client(api_key=GEMINI_API_KEY, http_options={"timeout": 32000})
 
 
 def _is_retryable_model_error(exc: Exception) -> bool:
@@ -140,6 +140,10 @@ def _is_retryable_model_error(exc: Exception) -> bool:
     markers = (
         "503",
         "UNAVAILABLE",
+        "504",
+        "DEADLINE_EXCEEDED",
+        "TIMED OUT",
+        "TIMEOUT",
         "429",
         "RESOURCE_EXHAUSTED",
         "404",
@@ -154,6 +158,7 @@ def _generate_content_with_fallback(
     client: genai.Client,
     contents: str,
     config: types.GenerateContentConfig,
+    disable_thinking: bool = False,
 ) -> Any:
     """Esegue generate_content provando GEMINI_MODEL seguito dalla catena di fallback."""
     candidates: List[str] = []
@@ -163,11 +168,22 @@ def _generate_content_with_fallback(
 
     last_exc: Optional[Exception] = None
     for idx, model_name in enumerate(candidates):
+        attempt_config = config
+        if (
+            disable_thinking
+            and config is not None
+            and "lite" not in model_name.lower()
+            and hasattr(config, "model_copy")
+        ):
+            attempt_config = config.model_copy(
+                update={"thinking_config": types.ThinkingConfig(thinking_budget=0)}
+            )
+
         try:
             response = client.models.generate_content(
                 model=model_name,
                 contents=contents,
-                config=config,
+                config=attempt_config,
             )
             if idx > 0:
                 logger.info("Risposta ottenuta tramite modello di fallback: %s", model_name)
@@ -205,6 +221,7 @@ def generate_study_material(
             system_instruction=INGEST_SYSTEM_PROMPT,
             temperature=0.2,
         ),
+        disable_thinking=True,
     )
 
     if not response.text:
@@ -234,6 +251,7 @@ def generate_practice_extras(
             system_instruction=INGEST_SYSTEM_PROMPT,
             temperature=0.25,
         ),
+        disable_thinking=True,
     )
 
     if not response.text:
@@ -266,6 +284,7 @@ def generate_guided_lesson(
             system_instruction=LESSON_SYSTEM_PROMPT,
             temperature=0.3,
         ),
+        disable_thinking=True,
     )
 
     if not response.text:
