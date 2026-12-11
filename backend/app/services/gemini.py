@@ -132,7 +132,7 @@ def _get_client() -> genai.Client:
         raise ValueError(
             "Chiave GEMINI_API_KEY non configurata nelle variabili d'ambiente (.env)."
         )
-    return genai.Client(api_key=GEMINI_API_KEY, http_options={"timeout": 15000})
+    return genai.Client(api_key=GEMINI_API_KEY, http_options={"timeout": 22000})
 
 
 def _is_retryable_model_error(exc: Exception) -> bool:
