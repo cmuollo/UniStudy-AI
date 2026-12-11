@@ -89,6 +89,11 @@ class GuidedLessonSchema(BaseModel):
     workedExample: str = Field(description="Esempio pratico svolto o traccia di dimostrazione passo-passo in italiano con KaTeX.")
     commonPitfalls: List[str] = Field(description="3-5 errori comuni che fanno perdere punti allo scritto o all'orale.")
     examTips: List[str] = Field(description="2-3 consigli pratici per puntare all'obiettivo voto.")
+    flashcards: List[FlashcardSchema] = Field(description="Da 5 a 8 flashcard mirate di active recall con formule KaTeX pulite, calibrate sul livello di difficoltà.")
+
+
+class ExtraFlashcardsSchema(BaseModel):
+    flashcards: List[FlashcardSchema] = Field(description="Nuove flashcard distinte da quelle già presenti, con formule KaTeX pulite.")
 
 
 class TopicTitleItemSchema(BaseModel):
@@ -124,6 +129,7 @@ Regole:
 3. Spezza i passaggi difficili: prima l'intuizione pratica ("a cosa serve e perché funziona"), poi il formalismo matematico.
 4. Includi un esempio svolto o traccia di dimostrazione passo-passo e gli errori classici da evitare allo scritto e all'orale.
 5. Adatta la profondità all'obiettivo voto, al livello di difficoltà richiesto (`base`, `intermedio`, `avanzato`) e alla modalità (`mini` o `full`).
+6. FLASHCARD UNIFICATE (OBBLIGATORIO): Genera sempre nello stesso output anche un array `flashcards` con 5–8 carte ad alto rendimento (meccanismi, complessità asintotiche, condizioni di validità dei teoremi, formule chiave) calibrate sul livello di difficoltà.
 """
 
 TUTOR_SYSTEM_PROMPT = """
@@ -630,6 +636,57 @@ def generate_guided_lesson(
 
     if not response.text:
         raise RuntimeError("Impossibile generare la lezione guidata da Gemini.")
+
+    return normalize_math_in_payload(json.loads(response.text))
+
+
+def generate_extra_flashcards(
+    title: str,
+    text_content: str,
+    exam_name: Optional[str] = None,
+    difficultyLevel: str = "intermedio",
+    existing_fronts: Optional[List[str]] = None,
+    count: int = 6,
+) -> Dict[str, Any]:
+    """Genera nuove flashcard aggiuntive evitando duplicati rispetto a quelle già presenti."""
+    client = _get_client()
+    clamped_count = max(3, min(10, count))
+    existing_block = ""
+    if existing_fronts:
+        sample_fronts = [f.strip() for f in existing_fronts[:25] if f and f.strip()]
+        if sample_fronts:
+            existing_block = (
+                "\nDomande già presenti (NON duplicarle, tratta altri aspetti o angolazioni):\n- "
+                + "\n- ".join(sample_fronts)
+            )
+
+    personalization = _build_personalization_block(
+        difficultyLevel, "full", None, context="practice"
+    )
+    prompt = (
+        f"Esame: {exam_name or 'Corso Universitario'}\n"
+        f"Capitolo/Unità: {title}\n"
+        f"{personalization}\n"
+        f"Genera esattamente {clamped_count} nuove flashcard distinte di richiamo attivo "
+        f"in italiano con formule KaTeX pulite (`$...$` inline o `$$...$$` display).\n"
+        f"{existing_block}\n\n"
+        f"Materiale di riferimento:\n{text_content}"
+    )
+
+    response = _generate_content_with_fallback(
+        client=client,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ExtraFlashcardsSchema,
+            system_instruction=INGEST_SYSTEM_PROMPT,
+            temperature=0.35,
+        ),
+        disable_thinking=True,
+    )
+
+    if not response.text:
+        raise RuntimeError("Nessuna flashcard ricevuta dal servizio AI.")
 
     return normalize_math_in_payload(json.loads(response.text))
 

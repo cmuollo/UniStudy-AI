@@ -14,6 +14,7 @@ from app.config import (
 from app.services.gemini import (
     chat_with_tutor,
     extract_handwritten_pages_vision,
+    generate_extra_flashcards,
     generate_guided_lesson,
     generate_practice_extras,
     generate_study_material,
@@ -84,6 +85,15 @@ class PracticeExtrasRequest(BaseModel):
     difficultyLevel: str = "intermedio"
     lessonMode: str = "full"
     studentName: Optional[str] = None
+
+
+class ExtraFlashcardsRequest(BaseModel):
+    title: str
+    content: str
+    examName: Optional[str] = None
+    difficultyLevel: str = "intermedio"
+    existingFronts: List[str] = []
+    count: int = 6
 
 
 class OcrPagesRequest(BaseModel):
@@ -342,6 +352,33 @@ async def generate_practice_endpoint(request: PracticeExtrasRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Generazione esercizi non riuscita: {exc}",
+        )
+
+
+@app.post("/api/generate-flashcards")
+async def generate_flashcards_endpoint(request: ExtraFlashcardsRequest):
+    """Genera flashcard aggiuntive on-demand evitando duplicati."""
+    try:
+        content_trimmed = request.content.strip()
+        if not content_trimmed:
+            raise ValueError("Nessun testo disponibile per generare nuove flashcard.")
+        content_for_ai, _ = _smart_truncate(content_trimmed)
+        res = generate_extra_flashcards(
+            title=request.title,
+            text_content=content_for_ai,
+            exam_name=request.examName,
+            difficultyLevel=request.difficultyLevel,
+            existing_fronts=request.existingFronts,
+            count=request.count,
+        )
+        return res
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore generazione flashcard extra: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Impossibile generare altre flashcard: {exc}",
         )
 
 

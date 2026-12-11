@@ -109,7 +109,7 @@ export const CardEditorView: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="text-[9px] font-black uppercase text-muted-foreground tracking-wider">
-                  Retro (Risposta con KaTeX)
+                  Retro (Risposta)
                 </label>
                 <textarea
                   value={newBack}
@@ -141,7 +141,7 @@ export const CardEditorView: React.FC = () => {
               {(newFront.trim() || newBack.trim()) && (
                 <div className="p-4 rounded-2xl bg-muted/40 border border-border/30 text-xs space-y-3 select-text">
                   <div className="font-extrabold uppercase text-[9px] text-muted-foreground tracking-wider">
-                    Anteprima Live KaTeX
+                    Anteprima
                   </div>
                   {newFront.trim() && (
                     <div className="p-3 rounded-xl bg-card border border-border/40 text-foreground text-center">
@@ -159,7 +159,7 @@ export const CardEditorView: React.FC = () => {
               <button
                 onClick={handleCreateCard}
                 disabled={!newFront.trim() || !newBack.trim()}
-                className="w-full py-3.5 bg-primary text-primary-foreground font-black rounded-2xl text-xs hover:opacity-90 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                className="w-full py-3.5 arcade-btn text-xs disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
               >
                 <Tick01Icon size={14} strokeWidth={2.5} />
                 Salva Nuova Scheda

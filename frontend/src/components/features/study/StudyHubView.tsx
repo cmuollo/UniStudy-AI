@@ -361,37 +361,50 @@ export const StudyHubView: React.FC = () => {
           <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
         </button>
 
-        {/* 3. Flashcard 3D */}
-        <button
-          onClick={() => navigateTo('flashcards')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-emerald-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <LayersIcon size={22} />
+        {/* 3. Flashcard + Gestisci */}
+        <div className="space-y-2">
+          <button
+            onClick={() => navigateTo('flashcards')}
+            className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-emerald-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <LayersIcon size={22} />
+              </div>
+              <div>
+                <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                  Flashcard Interattive
+                </h4>
+                <p className="text-xs text-muted-foreground">
+                  {activeMaterial.flashcards.length} carte · Ripetizione spaziata
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                Flashcard Interattive
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                {activeMaterial.flashcards.length} carte · Ripetizione spaziata
-              </p>
+            <div className="flex items-center gap-2">
+              {dueCount > 0 ? (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-white font-bold text-[10px]">
+                  {dueCount} da ripassare
+                </span>
+              ) : (
+                <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
+                  In pari
+                </span>
+              )}
+              <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
             </div>
+          </button>
+
+          <div className="flex justify-end px-1">
+            <button
+              type="button"
+              onClick={() => navigateTo('card-editor')}
+              className="text-[11px] font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <Edit01Icon size={12} />
+              <span>Gestisci o aggiungi flashcard</span>
+            </button>
           </div>
-          <div className="flex items-center gap-2">
-            {dueCount > 0 ? (
-              <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-white font-bold text-[10px]">
-                {dueCount} da ripassare
-              </span>
-            ) : (
-              <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
-                In pari
-              </span>
-            )}
-            <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-          </div>
-        </button>
+        </div>
 
         {/* 4. Quiz Scritto */}
         <button

@@ -715,6 +715,31 @@ export async function deleteManualCard(materialId: string, cardId: string): Prom
   await tx.done;
 }
 
+export async function ensureCardStates(materialId: string, cards: Flashcard[]): Promise<void> {
+  if (!cards || cards.length === 0) return;
+  const db = await getDB();
+  const tx = db.transaction(['card_state'], 'readwrite');
+  const store = tx.objectStore('card_state');
+  const now = Date.now();
+  for (const card of cards) {
+    const existing = await store.get(card.id);
+    if (!existing) {
+      await store.put({
+        card_id: card.id,
+        material_id: materialId,
+        itemType: 'flashcard',
+        difficulty: null,
+        nextReview: now,
+        reviewCount: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        repetitions: 0,
+      });
+    }
+  }
+  await tx.done;
+}
+
 // ----------------------------------------------------
 // QUIZ & INTEGRAZIONE SM-2
 // ----------------------------------------------------
