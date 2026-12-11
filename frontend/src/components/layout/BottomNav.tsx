@@ -11,6 +11,9 @@ export const BottomNav: React.FC = () => {
   const { currentScreen, navigateTo } = useApp();
 
   const hideNav = [
+    'onboarding',
+    'wizard',
+    'exam-edit',
     'flashcards',
     'quiz',
     'cloze',

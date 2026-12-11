@@ -2,6 +2,9 @@ import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppHeader } from './components/layout/AppHeader';
 import { BottomNav } from './components/layout/BottomNav';
+import { OnboardingView } from './components/features/onboarding/OnboardingView';
+import { ExamWizardView } from './components/features/wizard/ExamWizardView';
+import { ExamEditView } from './components/features/exam/ExamEditView';
 import { HomeView } from './components/features/home/HomeView';
 import { PlannerView } from './components/features/planner/PlannerView';
 import { UploadView } from './components/features/upload/UploadView';
@@ -23,6 +26,12 @@ const MainAppContent: React.FC = () => {
 
   const renderActiveScreen = () => {
     switch (currentScreen) {
+      case 'onboarding':
+        return <OnboardingView />;
+      case 'wizard':
+        return <ExamWizardView />;
+      case 'exam-edit':
+        return <ExamEditView />;
       case 'home':
         return <HomeView />;
       case 'planner':
@@ -57,6 +66,7 @@ const MainAppContent: React.FC = () => {
   };
 
   const isImmersive = [
+    'onboarding',
     'flashcards',
     'quiz',
     'cloze',
@@ -68,7 +78,7 @@ const MainAppContent: React.FC = () => {
 
   return (
     <div className={`safe-layout ${isImmersive ? '!pb-0 h-[100dvh] overflow-hidden' : ''}`}>
-      <AppHeader />
+      {currentScreen !== 'onboarding' && <AppHeader />}
 
       <main className={`flex-grow flex flex-col min-h-0 ${isImmersive ? 'pb-0 overflow-hidden' : 'pb-8'}`}>
         {renderActiveScreen()}

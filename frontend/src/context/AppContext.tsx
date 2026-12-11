@@ -1,8 +1,17 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Exam, Material, UserStats } from '../types';
-import { getExams, getMaterials, getUserStats } from '../db/db';
+import {
+  getExams,
+  getMaterials,
+  getStudentName,
+  getUserStats,
+  setStudentName as persistStudentName,
+} from '../db/db';
 
 export type ScreenType =
+  | 'onboarding'
+  | 'wizard'
+  | 'exam-edit'
   | 'home'
   | 'planner'
   | 'upload'
@@ -25,6 +34,8 @@ interface AppContextProps {
   screenHistory: ScreenType[];
   navigateTo: (screen: ScreenType) => void;
   goBack: () => void;
+  studentName: string;
+  updateStudentName: (name: string) => void;
   exams: Exam[];
   activeExamId: string | null;
   activeExam: Exam | null;
@@ -44,6 +55,9 @@ interface AppContextProps {
 const AppContext = createContext<AppContextProps | undefined>(undefined);
 
 const VALID_SCREENS: ScreenType[] = [
+  'onboarding',
+  'wizard',
+  'exam-edit',
   'home',
   'planner',
   'upload',
@@ -61,7 +75,10 @@ const VALID_SCREENS: ScreenType[] = [
 ];
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
+  const [studentName, setStudentNameState] = useState<string>(() => getStudentName());
+  const [currentScreen, setCurrentScreen] = useState<ScreenType>(() =>
+    getStudentName() ? 'home' : 'onboarding'
+  );
   const [screenHistory, setScreenHistory] = useState<ScreenType[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
   const [activeExamId, setActiveExamIdState] = useState<string | null>(() => {
@@ -74,17 +91,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('bilim_theme');
     if (saved === 'light' || saved === 'dark') return saved;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return 'dark';
   });
 
   useEffect(() => {
     const init = async () => {
       const [loadedExams, loadedMaterials] = await Promise.all([getExams(), getMaterials()]);
-      loadedMaterials.sort((a, b) => b.createdAt - a.createdAt);
+      loadedMaterials.sort(
+        (a, b) => (a.unitOrder ?? 9999) - (b.unitOrder ?? 9999) || a.createdAt - b.createdAt
+      );
       setExams(loadedExams);
       setMaterials(loadedMaterials);
 
-      // Gestione deep-link da notifiche Web Push o PWA shortcuts
       const params = new URLSearchParams(window.location.search);
       const qScreen = params.get('screen') as ScreenType | null;
       const qExamId = params.get('examId');
@@ -100,6 +118,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (resolvedExamId) {
         setActiveExamIdState(resolvedExamId);
         localStorage.setItem(ACTIVE_EXAM_KEY, resolvedExamId);
+      } else {
+        setActiveExamIdState(null);
+        localStorage.removeItem(ACTIVE_EXAM_KEY);
       }
 
       if (qMaterialId) {
@@ -113,6 +134,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (qScreen && VALID_SCREENS.includes(qScreen)) {
         setCurrentScreen(qScreen);
+      } else if (!getStudentName()) {
+        setCurrentScreen('onboarding');
+      } else if (loadedExams.length === 0) {
+        setCurrentScreen('wizard');
       }
     };
 
@@ -128,6 +153,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     localStorage.setItem('bilim_theme', theme);
   }, [theme]);
+
+  const updateStudentName = (name: string) => {
+    const trimmed = name.trim();
+    persistStudentName(trimmed);
+    setStudentNameState(trimmed);
+  };
 
   const setActiveExamId = (examId: string | null) => {
     setActiveExamIdState(examId);
@@ -155,7 +186,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshMaterials = async () => {
     try {
       const data = await getMaterials();
-      data.sort((a, b) => b.createdAt - a.createdAt);
+      data.sort(
+        (a, b) => (a.unitOrder ?? 9999) - (b.unitOrder ?? 9999) || a.createdAt - b.createdAt
+      );
       setMaterials(data);
 
       if (activeMaterial) {
@@ -163,7 +196,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveMaterialState(updated || null);
       }
     } catch (err) {
-      console.error('Errore caricamento materiali da IndexedDB', err);
+      console.error('Errore caricamento unità di studio', err);
     }
   };
 
@@ -204,7 +237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const examMaterials = useMemo(() => {
-    if (!activeExam) return materials;
+    if (!activeExam) return [];
     return materials.filter((m) => m.examId === activeExam.id);
   }, [materials, activeExam]);
 
@@ -215,6 +248,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         screenHistory,
         navigateTo,
         goBack,
+        studentName,
+        updateStudentName,
         exams,
         activeExamId: activeExam?.id ?? null,
         activeExam,

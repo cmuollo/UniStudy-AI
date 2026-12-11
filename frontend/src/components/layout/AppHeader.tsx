@@ -13,6 +13,8 @@ export const AppHeader: React.FC = () => {
     useApp();
 
   const isInnerScreen = [
+    'wizard',
+    'exam-edit',
     'detail',
     'lesson',
     'tutor',
@@ -26,9 +28,13 @@ export const AppHeader: React.FC = () => {
 
   const getTitle = () => {
     switch (currentScreen) {
+      case 'wizard':
+        return 'Nuovo Esame';
+      case 'exam-edit':
+        return 'Modifica Esame';
       case 'home':
         return (
-          <span className="font-heading font-extrabold text-2xl tracking-tight bg-gradient-to-r from-emerald-600 to-teal-500 bg-clip-text text-transparent dark:from-emerald-400 dark:to-teal-300">
+          <span className="font-heading font-extrabold text-2xl tracking-tight bg-gradient-to-r from-blue-500 to-emerald-500 bg-clip-text text-transparent">
             UniStudy
           </span>
         );
@@ -102,7 +108,7 @@ export const AppHeader: React.FC = () => {
           {theme === 'dark' ? (
             <Sun03Icon size={20} strokeWidth={1.5} className="text-amber-400" />
           ) : (
-            <Moon02Icon size={20} strokeWidth={1.5} className="text-indigo-600" />
+            <Moon02Icon size={20} strokeWidth={1.5} className="text-blue-600" />
           )}
         </button>
 

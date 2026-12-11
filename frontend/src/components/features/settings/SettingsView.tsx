@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { clearAllData, exportAllDataJSON, importAllDataJSON } from '../../../db/db';
+import { exportAllDataJSON, importAllDataJSON, resetAppDatabase } from '../../../db/db';
 import {
   fetchVapidStatus,
   getExistingPushSubscription,
@@ -34,11 +34,11 @@ export const SettingsView: React.FC = () => {
     refreshStats,
     activeExam,
     examMaterials,
+    studentName,
+    updateStudentName,
   } = useApp();
 
-  const [username, setUsername] = useState<string>(() => {
-    return localStorage.getItem('bilim_username') || 'Studente';
-  });
+  const [username, setUsername] = useState<string>(studentName || '');
 
   const [dailyReminder, setDailyReminder] = useState<boolean>(false);
   const [pushBusy, setPushBusy] = useState<boolean>(false);
@@ -47,8 +47,13 @@ export const SettingsView: React.FC = () => {
   const [vapidReady, setVapidReady] = useState<boolean>(false);
 
   useEffect(() => {
-    localStorage.setItem('bilim_username', username);
-  }, [username]);
+    setUsername(studentName || '');
+  }, [studentName]);
+
+  const handleNameChange = (val: string) => {
+    setUsername(val);
+    updateStudentName(val);
+  };
 
   useEffect(() => {
     const checkPush = async () => {
@@ -157,14 +162,15 @@ export const SettingsView: React.FC = () => {
       )
     ) {
       try {
-        await clearAllData();
+        await resetAppDatabase();
         await refreshExams();
         await refreshMaterials();
         refreshStats();
-        setUsername('Studente');
+        updateStudentName('');
+        setUsername('');
         setDailyReminder(false);
-        alert('Dati locali azzerati.');
-        navigateTo('home');
+        alert('Dati azzerati.');
+        navigateTo('onboarding');
       } catch (err) {
         console.error(err);
         alert('Impossibile azzerare il database locale.');
@@ -199,7 +205,8 @@ export const SettingsView: React.FC = () => {
             id="user-name-settings"
             type="text"
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={(e) => handleNameChange(e.target.value)}
+            placeholder="Il tuo nome..."
             className="w-full px-4 py-3 rounded-2xl border border-border/80 bg-background text-foreground focus:outline-none focus:border-primary text-sm shadow-sm font-semibold"
           />
         </div>
@@ -280,7 +287,7 @@ export const SettingsView: React.FC = () => {
 
         <div className="flex items-center justify-between py-1 pt-2">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               {theme === 'dark' ? <Moon02Icon size={18} /> : <Sun01Icon size={18} />}
             </div>
             <div>
@@ -355,7 +362,7 @@ export const SettingsView: React.FC = () => {
           UniStudy AI · PWA Universitaria
         </span>
         <span className="text-[10px] font-semibold text-muted-foreground/40 block">
-          v2.0.0 · IndexedDB Offline + Gemini 3.8 Flash / 4 Hydrogen + Web Push
+          v2.0 · Studio Universitario
         </span>
       </div>
     </div>
