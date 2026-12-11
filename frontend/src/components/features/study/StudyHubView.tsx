@@ -3,9 +3,16 @@ import { useApp } from '../../../context/AppContext';
 import {
   deleteMaterial,
   getCardStates,
+  getDocument,
   getQuizHistory,
   updateMaterial,
 } from '../../../db/db';
+import { ingestMaterial, ocrHandwrittenPages } from '../../../services/api';
+import {
+  compressImageForVision,
+  extractDocumentSelectionText,
+  renderPdfPageForVision,
+} from '../../../services/clientParser';
 import { CardState, QuizHistory } from '../../../types';
 import { MixedTextRenderer } from '../../ui/MathRenderer';
 import {
@@ -23,12 +30,21 @@ import {
 } from '@/components/ui/icons';
 
 export const StudyHubView: React.FC = () => {
-  const { activeMaterial, activeExam, navigateTo, goBack, refreshMaterials, setActiveMaterial } =
-    useApp();
+  const {
+    activeMaterial,
+    activeExam,
+    studentName,
+    navigateTo,
+    goBack,
+    refreshMaterials,
+    setActiveMaterial,
+  } = useApp();
   const [dueCount, setDueCount] = useState<number>(0);
   const [weakCount, setWeakCount] = useState<number>(0);
   const [oralDueCount, setOralDueCount] = useState<number>(0);
   const [bestScore, setBestScore] = useState<number | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [prepareError, setPrepareError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activeMaterial) return;
@@ -98,11 +114,92 @@ export const StudyHubView: React.FC = () => {
       try {
         await deleteMaterial(activeMaterial.id);
         await refreshMaterials();
-        navigateTo('home');
+        navigateTo('detail');
       } catch (err) {
         console.error(err);
         alert('Impossibile eliminare il capitolo.');
       }
+    }
+  };
+
+  const handlePreparePlannedUnit = async () => {
+    if (!activeMaterial || !activeExam || preparing) return;
+    setPreparing(true);
+    setPrepareError(null);
+    try {
+      const docIds = activeMaterial.documentIds || [];
+      let rawText = activeMaterial.sourceText || '';
+      let pageCount = activeMaterial.pageCount || 12;
+      const pageRange = activeMaterial.pageRange || 'Unità selezionata';
+
+      if (docIds.length > 0) {
+        const doc = await getDocument(docIds[0]);
+        if (doc) {
+          if (doc.sourceCategory === 'handwritten' || doc.fileType === 'image') {
+            const images: string[] = [];
+            if (doc.fileType === 'image' && doc.blob) {
+              images.push(await compressImageForVision(doc.blob));
+            } else if (doc.fileType === 'pdf' && doc.blob) {
+              const pages = (activeMaterial.selectedPages || [1]).slice(0, 5);
+              for (const p of pages) {
+                images.push(await renderPdfPageForVision(doc.blob, p));
+              }
+            }
+            if (images.length > 0) {
+              rawText = await ocrHandwrittenPages(images, activeExam.name);
+            }
+          } else {
+            const extracted = await extractDocumentSelectionText(doc, {
+              pages: activeMaterial.selectedPages,
+              sectionIds: activeMaterial.selectedSectionIds,
+            });
+            if (extracted.text.trim()) {
+              rawText = extracted.text;
+              pageCount = Math.max(1, extracted.pageCount);
+            }
+          }
+        }
+      }
+
+      if (!rawText.trim()) {
+        rawText = `Unità di studio: ${activeMaterial.title}. Corso: ${activeExam.name}. Obiettivo voto: ${activeExam.targetGrade}.`;
+      }
+
+      const ingested = await ingestMaterial({
+        title: activeMaterial.title,
+        examId: activeExam.id,
+        examName: activeExam.name,
+        rawContent: rawText,
+        sourceType: 'text',
+        difficultyLevel: activeMaterial.difficultyLevel || 'intermedio',
+        lessonMode: activeMaterial.lessonMode || 'mini',
+        studentName: studentName || undefined,
+        pageCount,
+        pageRange,
+      });
+
+      const updated = {
+        ...ingested,
+        id: activeMaterial.id,
+        unitOrder: activeMaterial.unitOrder,
+        alreadyStudied: activeMaterial.alreadyStudied,
+        difficultyLevel: activeMaterial.difficultyLevel,
+        lessonMode: activeMaterial.lessonMode,
+        documentIds: activeMaterial.documentIds,
+        selectedPages: activeMaterial.selectedPages,
+        selectedSectionIds: activeMaterial.selectedSectionIds,
+        errorsCount: activeMaterial.errorsCount ?? 0,
+        isPlannedOnly: false,
+      };
+      await updateMaterial(updated);
+      setActiveMaterial(updated);
+      await refreshMaterials();
+    } catch (err) {
+      setPrepareError(
+        err instanceof Error ? err.message : 'Impossibile generare i contenuti per questa unità.'
+      );
+    } finally {
+      setPreparing(false);
     }
   };
 
@@ -141,8 +238,45 @@ export const StudyHubView: React.FC = () => {
               Estratto focalizzato
             </span>
           )}
+          {activeMaterial.difficultyLevel && (
+            <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 font-semibold text-[10px]">
+              Livello:{' '}
+              {activeMaterial.difficultyLevel === 'avanzato'
+                ? 'Avanzato'
+                : activeMaterial.difficultyLevel === 'base'
+                ? 'Base'
+                : 'Intermedio'}
+            </span>
+          )}
+          {(activeMaterial.errorsCount ?? 0) > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 font-bold text-[10px]">
+              {activeMaterial.errorsCount} errori registrati
+            </span>
+          )}
         </div>
       </div>
+
+      {activeMaterial.isPlannedOnly && (
+        <div className="mb-5 p-4 rounded-3xl bg-blue-500/10 border border-blue-500/30 space-y-3">
+          <p className="text-xs font-bold text-foreground">
+            Questa unità è pianificata e pronta per generare schede, quiz ed esercizi dal tuo materiale.
+          </p>
+          {prepareError && (
+            <p className="text-xs text-rose-500 font-medium">{prepareError}</p>
+          )}
+          <button
+            type="button"
+            onClick={handlePreparePlannedUnit}
+            disabled={preparing}
+            className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+          >
+            <SparklesIcon size={15} />
+            <span>
+              {preparing ? 'Preparazione in corso...' : 'Genera Schede, Quiz ed Esercizi'}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* TOGGLE COMPLETAMENTO */}
       <div className="mb-5">
@@ -183,23 +317,23 @@ export const StudyHubView: React.FC = () => {
         {/* 1. Lezione Guidata */}
         <button
           onClick={() => navigateTo('lesson')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-indigo-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-blue-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <div className="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <BookOpen02Icon size={22} />
             </div>
             <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400">
                 Lezione Guidata
               </h4>
               <p className="text-xs text-muted-foreground">
-                Spiegazione graduale, intuizione, KaTeX ed errori comuni
+                Spiegazione graduale, intuizione, formule ed errori comuni
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-bold text-[10px]">
+            <span className="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-[10px]">
               {activeMaterial.guidedLesson ? 'Pronta' : 'Genera'}
             </span>
             <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
@@ -217,7 +351,7 @@ export const StudyHubView: React.FC = () => {
             </div>
             <div>
               <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-cyan-600 dark:group-hover:text-cyan-400">
-                Tutor AI (Calmo & Paziente)
+                Tutor AI
               </h4>
               <p className="text-xs text-muted-foreground">
                 Sblocca dubbi su formule e dimostrazioni passo-passo
@@ -227,7 +361,7 @@ export const StudyHubView: React.FC = () => {
           <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
         </button>
 
-        {/* 3. Flashcard 3D SM-2 */}
+        {/* 3. Flashcard 3D */}
         <button
           onClick={() => navigateTo('flashcards')}
           className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-emerald-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
@@ -238,7 +372,7 @@ export const StudyHubView: React.FC = () => {
             </div>
             <div>
               <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                Flashcard 3D (SM-2)
+                Flashcard Interattive
               </h4>
               <p className="text-xs text-muted-foreground">
                 {activeMaterial.flashcards.length} carte · Ripetizione spaziata
@@ -291,18 +425,18 @@ export const StudyHubView: React.FC = () => {
           </div>
         </button>
 
-        {/* 5. Completamento (Cloze) */}
+        {/* 5. Completamento */}
         <button
           onClick={() => navigateTo('cloze')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-violet-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-blue-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center">
+            <div className="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Edit01Icon size={22} />
             </div>
             <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-violet-600 dark:group-hover:text-violet-400">
-                Completamento (Cloze)
+              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                Completamento
               </h4>
               <p className="text-xs text-muted-foreground">
                 Formule, teoremi, invarianti e complessità a memoria
@@ -310,14 +444,14 @@ export const StudyHubView: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400 font-bold text-[10px]">
+            <span className="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-[10px]">
               {activeMaterial.clozeItems?.length || 0} esercizi
             </span>
             <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
           </div>
         </button>
 
-        {/* 6. Simulazione Orale (SM-2) */}
+        {/* 6. Simulazione Orale */}
         <button
           onClick={() => navigateTo('oral')}
           className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-amber-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
@@ -328,7 +462,7 @@ export const StudyHubView: React.FC = () => {
             </div>
             <div>
               <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400">
-                Simulazione Orale (SM-2)
+                Simulazione Orale
               </h4>
               <p className="text-xs text-muted-foreground">
                 Domande reali da esame + risposta ideale + autovalutazione 1–5
@@ -343,7 +477,7 @@ export const StudyHubView: React.FC = () => {
           </div>
         </button>
 
-        {/* 7. Ripasso Intensivo (Boss Mode) */}
+        {/* 7. Ripasso Intensivo */}
         <button
           onClick={() => navigateTo('boss')}
           disabled={weakCount === 0}
@@ -355,7 +489,7 @@ export const StudyHubView: React.FC = () => {
             </div>
             <div>
               <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-orange-600 dark:group-hover:text-orange-400">
-                Ripasso Intensivo (Boss Mode)
+                Ripasso Intensivo
               </h4>
               <p className="text-xs text-muted-foreground">
                 Timer rapido 3s · Colpisci subito i punti deboli

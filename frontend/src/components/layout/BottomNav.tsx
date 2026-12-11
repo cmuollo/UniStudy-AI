@@ -38,7 +38,7 @@ export const BottomNav: React.FC = () => {
         const Icon = tab.icon;
         const isActive =
           currentScreen === tab.screen ||
-          (tab.screen === 'home' && ['detail', 'lesson', 'settings'].includes(currentScreen));
+          (tab.screen === 'home' && ['detail', 'unit-hub', 'lesson', 'settings'].includes(currentScreen));
 
         return (
           <button

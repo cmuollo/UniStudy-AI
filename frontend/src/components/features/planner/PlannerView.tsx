@@ -349,7 +349,7 @@ export const PlannerView: React.FC = () => {
                 <div
                   onClick={() => {
                     setActiveMaterial(m);
-                    navigateTo('detail');
+                    navigateTo('unit-hub');
                   }}
                   className="flex-1 min-w-0 cursor-pointer"
                 >

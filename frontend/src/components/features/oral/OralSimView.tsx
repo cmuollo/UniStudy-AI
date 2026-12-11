@@ -111,6 +111,7 @@ export const OralSimView: React.FC = () => {
         title: activeMaterial.title,
         content,
         examName: activeExam?.name,
+        difficultyLevel: activeMaterial.difficultyLevel || 'intermedio',
       });
       const updated = {
         ...activeMaterial,
@@ -141,7 +142,7 @@ export const OralSimView: React.FC = () => {
           Simulazione Esame Orale
         </h2>
         <p className="text-sm text-muted-foreground mb-6">
-          Non ci sono ancora domande orali per questo capitolo. Generiamole con Gemini per allenare esposizione e dimostrazioni.
+          Non ci sono ancora domande orali per questo capitolo. Generale dal tuo materiale per allenare esposizione e dimostrazioni.
         </p>
         {error && (
           <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
@@ -153,7 +154,7 @@ export const OralSimView: React.FC = () => {
           disabled={generating}
           className="px-6 py-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg cursor-pointer disabled:opacity-50"
         >
-          {generating ? 'Generazione in corso...' : 'Genera Domande Orale con AI'}
+          {generating ? 'Generazione in corso...' : 'Genera Domande Orale'}
         </button>
       </div>
     );
@@ -169,7 +170,7 @@ export const OralSimView: React.FC = () => {
           Simulazione Orale Completata!
         </h2>
         <p className="text-sm text-muted-foreground mb-4">
-          Hai completato {completedCount} domande d’orale. L’algoritmo SM-2 ha pianificato i prossimi ripassi in base alla tua autovalutazione.
+          Hai completato {completedCount} domande d’orale. I prossimi ripassi sono stati programmati in base alla tua autovalutazione.
         </p>
         {lastIntervalMsg && (
           <p className="text-xs font-semibold text-primary mb-6">{lastIntervalMsg}</p>
@@ -187,7 +188,7 @@ export const OralSimView: React.FC = () => {
             Ripeti Simulazione
           </button>
           <button
-            onClick={() => navigateTo('detail')}
+            onClick={() => navigateTo('unit-hub')}
             className="w-full py-3.5 bg-muted text-foreground font-bold rounded-2xl text-sm cursor-pointer"
           >
             Torna al Capitolo
@@ -206,7 +207,7 @@ export const OralSimView: React.FC = () => {
     const msg =
       state.intervalDays === 0
         ? 'Ripasso programmato tra 10 minuti.'
-        : `Prossimo ripasso SM-2 tra ${state.intervalDays} ${state.intervalDays === 1 ? 'giorno' : 'giorni'}.`;
+        : `Prossimo ripasso tra ${state.intervalDays} ${state.intervalDays === 1 ? 'giorno' : 'giorni'}.`;
     setLastIntervalMsg(msg);
     setRevealed(false);
     setUserDraft('');
@@ -303,11 +304,11 @@ export const OralSimView: React.FC = () => {
         )}
       </div>
 
-      {/* Autovalutazione SM-2 (1-5) */}
+      {/* Autovalutazione (1-5) */}
       {revealed && (
         <div className="pt-2 pb-1 shrink-0 space-y-2 select-none">
           <p className="text-[11px] font-bold text-center text-muted-foreground uppercase tracking-wider">
-            Autovalutazione SM-2 (1 = Da rifare subito · 5 = Esposizione impeccabile)
+            Autovalutazione (1 = Da rifare subito · 5 = Esposizione impeccabile)
           </p>
           <div className="grid grid-cols-5 gap-2">
             {RATING_LABELS.map((item) => (

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { generatePracticeExtras } from '../../../services/api';
-import { incrementClozeCompleted, updateMaterial } from '../../../db/db';
+import { incrementClozeCompleted, incrementMaterialErrors, updateMaterial } from '../../../db/db';
 import { MixedTextRenderer } from '../../ui/MathRenderer';
 import {
   SparklesIcon,
@@ -74,6 +74,7 @@ export const ClozeView: React.FC = () => {
         title: activeMaterial.title,
         content,
         examName: activeExam?.name,
+        difficultyLevel: activeMaterial.difficultyLevel || 'intermedio',
       });
       const updated = {
         ...activeMaterial,
@@ -99,10 +100,10 @@ export const ClozeView: React.FC = () => {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
         <h2 className="font-heading font-extrabold text-xl text-foreground mb-2">
-          Esercizi di Completamento (Cloze)
+          Esercizi di Completamento
         </h2>
         <p className="text-sm text-muted-foreground mb-6">
-          Non ci sono ancora esercizi Cloze in questo capitolo. Puoi generarli subito con Gemini 3.8 Flash / 4 Hydrogen.
+          Non ci sono ancora esercizi di completamento in questo capitolo. Puoi generarli subito dal tuo materiale.
         </p>
         {error && (
           <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
@@ -114,7 +115,7 @@ export const ClozeView: React.FC = () => {
           disabled={generating}
           className="px-6 py-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg cursor-pointer disabled:opacity-50"
         >
-          {generating ? 'Generazione in corso...' : 'Genera Completamento con AI'}
+          {generating ? 'Generazione in corso...' : 'Genera Completamento'}
         </button>
       </div>
     );
@@ -123,7 +124,7 @@ export const ClozeView: React.FC = () => {
   if (index >= items.length) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto w-full select-none">
-        <div className="w-16 h-16 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center mb-5 animate-bounce">
+        <div className="w-16 h-16 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-5 animate-bounce">
           <Tick01Icon size={32} />
         </div>
         <h2 className="font-heading font-extrabold text-2xl text-foreground mb-2">
@@ -146,7 +147,7 @@ export const ClozeView: React.FC = () => {
             Ripeti Esercizi
           </button>
           <button
-            onClick={() => navigateTo('detail')}
+            onClick={() => navigateTo('unit-hub')}
             className="w-full py-3.5 bg-muted text-foreground font-bold rounded-2xl text-sm cursor-pointer"
           >
             Torna al Capitolo
@@ -173,8 +174,11 @@ export const ClozeView: React.FC = () => {
     setChecked(true);
     if (ok) {
       setCorrectCount((prev) => prev + 1);
+    } else {
+      incrementMaterialErrors(activeMaterial.id, 1).catch(() => {});
     }
     incrementClozeCompleted(1);
+    refreshMaterials();
     refreshStats();
   };
 
@@ -201,13 +205,13 @@ export const ClozeView: React.FC = () => {
           <span className="text-xs font-bold text-muted-foreground">
             Esercizio {index + 1} di {items.length}
           </span>
-          <span className="text-xs font-black text-violet-600 dark:text-violet-400">
+          <span className="text-xs font-black text-blue-600 dark:text-blue-400">
             Corretti: {correctCount}
           </span>
         </div>
         <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
           <div
-            className="h-full bg-violet-500 rounded-full transition-all duration-300"
+            className="h-full bg-blue-500 rounded-full transition-all duration-300"
             style={{ width: `${((index + 1) / items.length) * 100}%` }}
           />
         </div>
@@ -217,8 +221,8 @@ export const ClozeView: React.FC = () => {
       <div className="flex-1 overflow-y-auto my-4 space-y-4 no-scrollbar pr-1">
         <div className="p-5 rounded-3xl bg-card border border-border/50 shadow-sm text-base leading-relaxed text-foreground">
           <MixedTextRenderer text={parts[0] || ''} />
-          <span className="inline-block mx-1.5 px-3 py-0.5 rounded-xl bg-violet-500/15 border border-violet-500/40 text-violet-700 dark:text-violet-300 font-mono text-sm font-bold">
-            {checked ? current.answer : userInput.trim() || '___'}
+          <span className="inline-block mx-1.5 px-3 py-0.5 rounded-xl bg-blue-500/15 border border-blue-500/40 text-blue-700 dark:text-blue-300 font-mono text-sm font-bold">
+            {checked ? <MixedTextRenderer text={current.answer} /> : userInput.trim() || '___'}
           </span>
           <MixedTextRenderer text={parts[1] || ''} />
         </div>
@@ -294,7 +298,13 @@ export const ClozeView: React.FC = () => {
                 }`}
               >
                 {isCorrect ? <Tick01Icon size={15} /> : <Cancel01Icon size={15} />}
-                {isCorrect ? 'Esatto!' : `Risposta attesa: ${current.answer}`}
+                {isCorrect ? (
+                  'Esatto!'
+                ) : (
+                  <span>
+                    Risposta attesa: <MixedTextRenderer text={current.answer} />
+                  </span>
+                )}
               </span>
 
               {!isCorrect && (

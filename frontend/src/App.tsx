@@ -5,6 +5,7 @@ import { BottomNav } from './components/layout/BottomNav';
 import { OnboardingView } from './components/features/onboarding/OnboardingView';
 import { ExamWizardView } from './components/features/wizard/ExamWizardView';
 import { ExamEditView } from './components/features/exam/ExamEditView';
+import { ExamPathView } from './components/features/exam/ExamPathView';
 import { HomeView } from './components/features/home/HomeView';
 import { PlannerView } from './components/features/planner/PlannerView';
 import { UploadView } from './components/features/upload/UploadView';
@@ -43,6 +44,8 @@ const MainAppContent: React.FC = () => {
       case 'settings':
         return <SettingsView />;
       case 'detail':
+        return <ExamPathView />;
+      case 'unit-hub':
         return <StudyHubView />;
       case 'lesson':
         return <LessonView />;

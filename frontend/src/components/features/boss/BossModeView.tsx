@@ -139,7 +139,7 @@ export const BossModeView: React.FC = () => {
             Ripeti Punti Deboli
           </button>
           <button
-            onClick={() => navigateTo('detail')}
+            onClick={() => navigateTo('unit-hub')}
             className="w-full py-3.5 bg-muted text-foreground hover:bg-muted/80 font-bold rounded-2xl transition-all cursor-pointer text-sm"
           >
             Torna al Capitolo
@@ -192,7 +192,7 @@ export const BossModeView: React.FC = () => {
             Ottimo lavoro: al momento non hai schede segnate come Incerte o Da rivedere in questo capitolo.
           </p>
           <button
-            onClick={() => navigateTo('detail')}
+            onClick={() => navigateTo('unit-hub')}
             className="px-6 py-3 bg-primary text-primary-foreground font-bold rounded-2xl shadow-md text-xs cursor-pointer"
           >
             Torna al Capitolo

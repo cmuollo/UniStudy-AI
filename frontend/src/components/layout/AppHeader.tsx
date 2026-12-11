@@ -16,6 +16,7 @@ export const AppHeader: React.FC = () => {
     'wizard',
     'exam-edit',
     'detail',
+    'unit-hub',
     'lesson',
     'tutor',
     'flashcards',
@@ -47,7 +48,9 @@ export const AppHeader: React.FC = () => {
       case 'settings':
         return 'Impostazioni';
       case 'detail':
-        return activeMaterial ? activeMaterial.title : 'Capitolo';
+        return activeExam ? activeExam.name : 'Percorso di Studio';
+      case 'unit-hub':
+        return activeMaterial ? activeMaterial.title : 'Unità';
       case 'lesson':
         return 'Lezione Guidata';
       case 'tutor':

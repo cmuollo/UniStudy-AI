@@ -644,6 +644,19 @@ export function incrementFocusSessions() {
   recordStudySession();
 }
 
+export async function incrementMaterialErrors(materialId: string, delta = 1): Promise<void> {
+  if (delta <= 0) return;
+  const db = await getDB();
+  const tx = db.transaction(['materials'], 'readwrite');
+  const store = tx.objectStore('materials');
+  const mat = await store.get(materialId);
+  if (mat) {
+    mat.errorsCount = (mat.errorsCount ?? 0) + delta;
+    await store.put(mat);
+  }
+  await tx.done;
+}
+
 // Creazione / modifica manuale flashcard
 export async function saveManualCard(materialId: string, card: Flashcard): Promise<void> {
   const db = await getDB();

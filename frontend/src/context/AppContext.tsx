@@ -18,6 +18,7 @@ export type ScreenType =
   | 'progress'
   | 'settings'
   | 'detail'
+  | 'unit-hub'
   | 'lesson'
   | 'tutor'
   | 'flashcards'
@@ -64,6 +65,7 @@ const VALID_SCREENS: ScreenType[] = [
   'progress',
   'settings',
   'detail',
+  'unit-hub',
   'lesson',
   'tutor',
   'flashcards',

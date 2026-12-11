@@ -228,7 +228,7 @@ export const SettingsView: React.FC = () => {
                 Promemoria Giornaliero Push
               </span>
               <span className="text-[10px] text-muted-foreground">
-                Ricevi capitolo del giorno e link al quiz rapido (VAPID)
+                Ricevi l’unità del giorno e un promemoria rapido di studio
               </span>
             </div>
           </div>
@@ -258,8 +258,7 @@ export const SettingsView: React.FC = () => {
 
         {!vapidReady && isPushSupported() && (
           <p className="text-[11px] text-muted-foreground">
-            Nota tecnica: per attivare l’invio server configura <code className="font-mono">VAPID_PUBLIC_KEY</code> e{' '}
-            <code className="font-mono">VAPID_PRIVATE_KEY</code> nelle variabili d’ambiente del backend.
+            Le notifiche push non sono ancora attive su questo server.
           </p>
         )}
 

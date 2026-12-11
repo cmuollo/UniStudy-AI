@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { getCardStates, updateCardDifficulty } from '../../../db/db';
+import { getCardStates, incrementMaterialErrors, updateCardDifficulty } from '../../../db/db';
 import { CardState, Flashcard } from '../../../types';
 import { MixedTextRenderer } from '../../ui/MathRenderer';
 import {
@@ -106,7 +106,10 @@ export const FlashcardsView: React.FC = () => {
     setSessionReviewed((prev) => prev + 1);
     if (response === 'known') setSessionGotIt((prev) => prev + 1);
     else if (response === 'shaky') setSessionShaky((prev) => prev + 1);
-    else setSessionMissed((prev) => prev + 1);
+    else {
+      setSessionMissed((prev) => prev + 1);
+      incrementMaterialErrors(activeMaterial.id, 1).catch(() => {});
+    }
 
     setIsFlipped(false);
     setTimeout(() => {
@@ -306,7 +309,7 @@ export const FlashcardsView: React.FC = () => {
           Sessione Completata!
         </h2>
         <p className="text-sm text-muted-foreground max-w-[280px] mb-8">
-          Ottimo lavoro. L’algoritmo SM-2 ha aggiornato gli intervalli di ripasso per queste carte.
+          Ottimo lavoro. Gli intervalli di ripasso sono stati aggiornati per queste schede.
         </p>
 
         <div className="grid grid-cols-3 gap-3 w-full max-w-[320px] mb-8">
@@ -344,7 +347,7 @@ export const FlashcardsView: React.FC = () => {
             Ripassa Ancora
           </button>
           <button
-            onClick={() => navigateTo('detail')}
+            onClick={() => navigateTo('unit-hub')}
             className="w-full py-3.5 bg-muted text-foreground hover:bg-muted/80 font-bold rounded-2xl transition-all cursor-pointer text-sm"
           >
             Torna al Capitolo
@@ -477,7 +480,7 @@ export const FlashcardsView: React.FC = () => {
           >
             <Tick01Icon size={18} className="mb-0.5 group-hover:scale-110 transition-transform" />
             <span className="text-[10px] uppercase font-bold">La so</span>
-            <span className="text-[9px] font-medium text-emerald-500/80">SM-2</span>
+            <span className="text-[9px] font-medium text-emerald-500/80">Prossimo</span>
           </button>
         </div>
       )}

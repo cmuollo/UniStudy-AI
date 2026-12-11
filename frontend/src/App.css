@@ -115,7 +115,7 @@
 
 /* Safe areas & Responsive Mobile/Desktop Container */
 .safe-layout {
-  @apply max-w-md md:max-w-2xl mx-auto min-h-screen pb-24 bg-background relative flex flex-col;
+  @apply w-full max-w-6xl mx-auto min-h-screen pb-24 bg-background relative flex flex-col;
 }
 
 /* Header with safe area notch support */

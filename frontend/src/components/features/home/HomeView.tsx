@@ -123,7 +123,7 @@ export const HomeView: React.FC = () => {
 
   const handleMaterialClick = (m: Material) => {
     setActiveMaterial(m);
-    navigateTo('detail');
+    navigateTo('unit-hub');
   };
 
   const getHealthColor = (health: number) => {
@@ -145,7 +145,7 @@ export const HomeView: React.FC = () => {
     : EXAM_GRADIENTS.emerald;
 
   return (
-    <div className="flex-1 p-4 relative font-sans">
+    <div className="flex-1 p-4 relative font-sans max-w-3xl mx-auto w-full">
       {studentName && (
         <p className="text-xs font-bold text-muted-foreground mb-3 px-1">
           Bentornato, <span className="text-foreground">{studentName}</span>
