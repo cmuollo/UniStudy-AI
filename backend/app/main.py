@@ -29,6 +29,12 @@ from app.services.push import (
     send_web_push,
 )
 from app.services.scraper import scrape_url_text
+from app.services.sync import (
+    extract_reminder_snapshot,
+    is_sync_configured,
+    load_sync_state,
+    save_sync_state,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("unistudy-backend")
@@ -119,6 +125,13 @@ class PushSubscribeRequest(BaseModel):
     materialId: Optional[str] = None
     todayChapter: Optional[str] = None
     todayPages: Optional[int] = None
+    syncPin: Optional[str] = None
+
+
+class SyncPushRequest(BaseModel):
+    pin: str
+    state: Dict[str, Any]
+    updatedAt: int
 
 
 class PushUnsubscribeRequest(BaseModel):
@@ -147,6 +160,7 @@ async def health_check():
         "geminiConfigured": bool(GEMINI_API_KEY),
         "geminiModel": GEMINI_MODEL,
         "pushConfigured": is_push_configured(),
+        "syncConfigured": is_sync_configured(),
     }
 
 
@@ -552,11 +566,36 @@ async def push_test_endpoint(request: PushTestRequest):
     return {"ok": True, "sent": sent}
 
 
+@app.post("/api/sync/push")
+async def sync_push_endpoint(request: SyncPushRequest):
+    """Salva su Redis (o store locale di fallback) lo snapshot leggero sincronizzato tra dispositivi."""
+    try:
+        return await save_sync_state(request.pin, request.state, request.updatedAt)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore salvataggio sync: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Errore sincronizzazione: {exc}")
+
+
+@app.get("/api/sync/pull/{pin}")
+async def sync_pull_endpoint(pin: str):
+    """Recupera l'ultimo snapshot sincronizzato per il PIN indicato."""
+    try:
+        return await load_sync_state(pin)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore lettura sync: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Errore lettura sincronizzazione: {exc}")
+
+
 @app.api_route("/api/cron/daily-reminder", methods=["GET", "POST"])
 async def daily_reminder_cron(authorization: Optional[str] = Header(default=None)):
     """
     Endpoint chiamato da Vercel Cron ogni giorno.
-    Invia un promemoria amichevole con il capitolo del giorno e il link diretto al quiz.
+    Invia un promemoria amichevole con il capitolo del giorno e il link diretto al quiz,
+    aggiornandolo automaticamente dallo stato sincronizzato se disponibile.
     """
     if CRON_SECRET:
         expected = f"Bearer {CRON_SECRET}"
@@ -572,13 +611,24 @@ async def daily_reminder_cron(authorization: Optional[str] = Header(default=None
     pruned = 0
 
     for record in subs:
-        username = (record.get("username") or "").strip()
+        sync_pin = (record.get("syncPin") or "").strip()
+        synced_meta: Optional[Dict[str, Any]] = None
+        if sync_pin:
+            try:
+                loaded = await load_sync_state(sync_pin)
+                if loaded.get("found") and isinstance(loaded.get("state"), dict):
+                    synced_meta = extract_reminder_snapshot(loaded["state"])
+            except Exception:
+                synced_meta = None
+
+        source = synced_meta or record
+        username = (source.get("username") or "").strip()
         greeting = f"Ciao {username}! " if username and username.lower() != "studente" else ""
-        exam_name = record.get("examName") or "Piano di Studio"
-        chapter = record.get("todayChapter") or "il capitolo di oggi"
-        pages = record.get("todayPages") or 10
-        exam_id = record.get("examId")
-        material_id = record.get("materialId")
+        exam_name = source.get("examName") or "Piano di Studio"
+        chapter = source.get("todayChapter") or "il capitolo di oggi"
+        pages = source.get("todayPages") or 10
+        exam_id = source.get("examId")
+        material_id = source.get("materialId")
 
         deep_link = "/?screen=planner"
         if material_id and exam_id:
