@@ -117,7 +117,7 @@ export const ProgressView: React.FC = () => {
           Analisi dei Progressi
         </h2>
         <p className="text-sm text-muted-foreground">
-          Monitora costanza, cicli SM-2, simulazioni orali e concetti più fragili.
+          Monitora costanza, ripassi programmati, simulazioni orali e concetti più fragili.
         </p>
       </div>
 
@@ -170,11 +170,11 @@ export const ProgressView: React.FC = () => {
         </div>
 
         <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Notebook02Icon size={20} />
           </div>
           <div>
-            <span className="block text-[11px] text-muted-foreground font-semibold">Cloze</span>
+            <span className="block text-[11px] text-muted-foreground font-semibold">Completamenti</span>
             <span className="text-base font-black text-foreground">
               {stats.totalClozeCompleted ?? 0} esercizi
             </span>
@@ -182,7 +182,7 @@ export const ProgressView: React.FC = () => {
         </div>
 
         <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
             <ZapIcon size={20} />
           </div>
           <div>

@@ -39,7 +39,7 @@ const SUGGESTED_PROMPTS = [
 ];
 
 export const TutorView: React.FC = () => {
-  const { activeExam, examMaterials, activeMaterial, setActiveMaterial } = useApp();
+  const { activeExam, examMaterials, activeMaterial, setActiveMaterial, studentName } = useApp();
   const [scopeMaterialId, setScopeMaterialId] = useState<string>(
     activeMaterial?.id || examMaterials[0]?.id || 'ALL'
   );
@@ -104,6 +104,7 @@ export const TutorView: React.FC = () => {
         message: textToSend,
         history: messages.map((m) => ({ role: m.role, content: m.content })),
         targetGrade: activeExam.targetGrade,
+        studentName: studentName || undefined,
       });
 
       const assistantMsg: ChatMessage = {
@@ -177,7 +178,9 @@ export const TutorView: React.FC = () => {
             <div className="p-5 rounded-3xl bg-card border border-border/50 shadow-sm space-y-2">
               <div className="flex items-center gap-2 text-xs font-extrabold text-primary">
                 <SparklesIcon size={14} />
-                <span>Ciao! Sono il tuo Tutor per {activeExam.name}</span>
+                <span>
+                  {studentName ? `Ciao ${studentName}!` : 'Ciao!'} Sono il tuo Tutor per {activeExam.name}
+                </span>
               </div>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                 Prendiamoci il tempo che serve, senza fretta e senza giudizi. Chiedimi qualsiasi passaggio oscuro di{' '}

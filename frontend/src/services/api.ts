@@ -1,7 +1,9 @@
 import {
   ClozeItem,
+  DifficultyLevel,
   GuidedLesson,
   InspectFileResult,
+  LessonMode,
   Material,
   OralQuestion,
 } from '../types';
@@ -12,7 +14,7 @@ export const API_BASE: string =
 
 async function parseErrorMessage(response: Response, fallback: string): Promise<string> {
   if (response.status === 413) {
-    return 'Il file supera il limite di dimensione della richiesta serverless (circa 4,5 MB su Vercel). Per PDF molto pesanti, dividi o comprimi il file oppure incolla il testo del singolo capitolo.';
+    return 'Il contenuto selezionato è troppo esteso per essere elaborato in una sola volta. Seleziona meno pagine o un capitolo più breve.';
   }
   try {
     const data = await response.json();
@@ -53,7 +55,7 @@ export async function scrapeUrlText(url: string): Promise<string> {
       body: JSON.stringify({ url }),
     });
   } catch {
-    throw new Error('Impossibile contattare il server backend. Verifica che il servizio API sia attivo.');
+    throw new Error('Impossibile contattare il servizio. Controlla la connessione Internet e riprova.');
   }
 
   if (!response.ok) {
@@ -87,12 +89,12 @@ export async function inspectDocumentFile(
         try {
           resolve(JSON.parse(xhr.responseText) as InspectFileResult);
         } catch {
-          reject(new Error('Risposta non valida dal parser del file.'));
+          reject(new Error('Risposta non valida durante l’analisi del documento.'));
         }
       } else if (xhr.status === 413) {
         reject(
           new Error(
-            'Il file supera il limite di upload serverless (~4,5 MB su Vercel). Comprimi il PDF o estrai il singolo capitolo.'
+            'Il file è troppo grande per essere analizzato in una sola volta. Prova a dividerlo in parti più piccole.'
           )
         );
       } else {
@@ -108,7 +110,7 @@ export async function inspectDocumentFile(
     xhr.onerror = () => {
       reject(
         new Error(
-          'Connessione al server non riuscita durante la lettura del file. Avvia il backend FastAPI o controlla la rete.'
+          'Connessione non riuscita durante la lettura del file. Controlla la rete e riprova.'
         )
       );
     };
@@ -116,6 +118,35 @@ export async function inspectDocumentFile(
     xhr.open('POST', `${API_BASE}/inspect-file`);
     xhr.send(formData);
   });
+}
+
+export async function ocrHandwrittenPages(images: string[], examName: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/ocr-pages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ images, examName }),
+    });
+  } catch {
+    throw new Error('Impossibile leggere gli appunti in questo momento. Controlla la connessione e riprova.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      await parseErrorMessage(
+        response,
+        'Non è stato possibile trascrivere le pagine selezionate. Riprova con immagini più nitide.'
+      )
+    );
+  }
+
+  const data = await response.json();
+  const extracted = (data.text ?? data.extractedText ?? '') as string;
+  if (!extracted.trim()) {
+    throw new Error('Nessun testo leggibile riconosciuto nelle pagine selezionate.');
+  }
+  return extracted.trim();
 }
 
 export interface IngestParams {
@@ -130,6 +161,9 @@ export interface IngestParams {
   sectionId?: string;
   pageCount?: number;
   pageRange?: string;
+  difficultyLevel?: DifficultyLevel;
+  lessonMode?: LessonMode;
+  studentName?: string;
 }
 
 export async function ingestMaterial(params: IngestParams): Promise<Material> {
@@ -148,6 +182,10 @@ export async function ingestMaterial(params: IngestParams): Promise<Material> {
     if (params.pageRange) formData.append('pageRange', params.pageRange);
   }
 
+  if (params.difficultyLevel) formData.append('difficultyLevel', params.difficultyLevel);
+  if (params.lessonMode) formData.append('lessonMode', params.lessonMode);
+  if (params.studentName) formData.append('studentName', params.studentName);
+
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/ingest`, {
@@ -155,16 +193,14 @@ export async function ingestMaterial(params: IngestParams): Promise<Material> {
       body: formData,
     });
   } catch {
-    throw new Error(
-      'Backend non raggiungibile. Verifica che il server API sia avviato e riprova.'
-    );
+    throw new Error('Servizio momentaneamente non raggiungibile. Controlla la connessione e riprova.');
   }
 
   if (!response.ok) {
     throw new Error(
       await parseErrorMessage(
         response,
-        'Errore durante l’elaborazione AI del materiale di studio.'
+        'Errore durante la preparazione del pacchetto di studio.'
       )
     );
   }
@@ -174,6 +210,8 @@ export async function ingestMaterial(params: IngestParams): Promise<Material> {
     ...data,
     id: data.id || `mat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     examId: params.examId,
+    lessonMode: params.lessonMode ?? data.lessonMode,
+    difficultyLevel: params.difficultyLevel ?? data.difficultyLevel,
     createdAt: Date.now(),
     completed: false,
   } as Material;
@@ -184,6 +222,9 @@ export async function generateGuidedLesson(params: {
   chapterTitle: string;
   content: string;
   targetGrade: string;
+  difficultyLevel?: DifficultyLevel;
+  lessonMode?: LessonMode;
+  studentName?: string;
 }): Promise<GuidedLesson> {
   let response: Response;
   try {
@@ -193,7 +234,7 @@ export async function generateGuidedLesson(params: {
       body: JSON.stringify(params),
     });
   } catch {
-    throw new Error('Impossibile contattare il server per generare la lezione guidata.');
+    throw new Error('Impossibile contattare il servizio per generare la lezione guidata.');
   }
 
   if (!response.ok) {
@@ -216,6 +257,9 @@ export async function sendTutorMessage(params: {
   message: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   targetGrade: string;
+  difficultyLevel?: DifficultyLevel;
+  lessonMode?: LessonMode;
+  studentName?: string;
 }): Promise<string> {
   let response: Response;
   try {
@@ -225,7 +269,7 @@ export async function sendTutorMessage(params: {
       body: JSON.stringify(params),
     });
   } catch {
-    throw new Error('Impossibile raggiungere il Tutor AI. Verifica la connessione al server.');
+    throw new Error('Impossibile raggiungere il Tutor AI. Verifica la connessione e riprova.');
   }
 
   if (!response.ok) {
@@ -242,6 +286,9 @@ export async function generatePracticeExtras(params: {
   title: string;
   content: string;
   examName?: string;
+  difficultyLevel?: DifficultyLevel;
+  lessonMode?: LessonMode;
+  studentName?: string;
 }): Promise<{ clozeItems: ClozeItem[]; oralQuestions: OralQuestion[] }> {
   let response: Response;
   try {
@@ -251,7 +298,7 @@ export async function generatePracticeExtras(params: {
       body: JSON.stringify(params),
     });
   } catch {
-    throw new Error('Impossibile contattare il server per generare gli esercizi.');
+    throw new Error('Impossibile contattare il servizio per generare gli esercizi.');
   }
 
   if (!response.ok) {

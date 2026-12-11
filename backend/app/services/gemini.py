@@ -1,5 +1,7 @@
+import base64
 import json
 import logging
+import re
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from google import genai
@@ -94,7 +96,7 @@ Sei UniStudy AI, un assistente universitario italiano esperto di didattica scien
 
 Regole fondamentali:
 1. LINGUA: Scrivi TUTTO esclusivamente in italiano naturale, chiaro e accademico.
-2. FORMULE KATEX: Usa sempre delimitatori LaTeX compatibili con KaTeX nei campi testuali: `$...$` per formule inline e `$$...$$` per formule in blocco. Nel campo `formula` di `concepts` inserisci SOLO la stringa LaTeX senza delimitatori `$`.
+2. FORMULE KATEX (OBBLIGATORIO): OGNI simbolo matematico, lettera greca (`$\\alpha$`, `$\\beta$`, `$\\sigma^2$`, `$\\lambda$`), matrice/vettore (`${X}^T$`, `$\\hat{\\beta}$`), pedice/apice, equazione o complessità asintotica (`$\\mathcal{O}(n \\log n)$`) nei campi testuali DEVE essere SEMPRE racchiuso tra `$...$` (inline) o `$$...$$` (blocco display). Non lasciare MAI comandi LaTeX grezzi fuori dai delimitatori `$` e non inserire MAI doppi backslash superflui (usa un singolo backslash LaTeX, es. `\\frac`, `\\beta`, `\\mathcal{O}`). Nel campo `formula` di `concepts` inserisci SOLO la stringa LaTeX pura senza delimitatori `$`.
 3. CONCETTI CHIAVE: Estrai da 4 a 8 concetti fondamentali (teoremi, invarianti, definizioni, algoritmi, stimatori).
 4. FLASHCARD (6–10 carte): Ogni carta deve testare un singolo nodo mentale. Evita domande banali "Cos'è X?"; preferisci meccanismi, condizioni di validità di un teorema, complessità asintotiche e scenari d'esame.
 5. QUIZ (esattamente 5 domande, 4 opzioni ciascuna): Stile esame scritto universitario, con spiegazione dettagliata che chiarisce perché la risposta giusta è corretta e perché i distrattori sono sbagliati.
@@ -109,10 +111,10 @@ Il tuo compito è trasformare il materiale del capitolo in una **Lezione Guidata
 
 Regole:
 1. Scrivi tutto in italiano naturale.
-2. Usa KaTeX (`$...$` inline e `$$...$$` display) per tutte le formule e notazioni matematiche. Nei campi `formula` separati non mettere `$`.
+2. FORMULE KATEX (OBBLIGATORIO): OGNI simbolo matematico, lettera greca, matrice, complessità (`$\\mathcal{O}(...)$`) o formula nei campi testuali DEVE essere SEMPRE racchiuso in `$...$` (inline) o `$$...$$` (display), mai come LaTeX grezzo fuori dai delimitatori e mai con doppi backslash superflui. Nei campi `formula` separati non mettere `$`.
 3. Spezza i passaggi difficili: prima l'intuizione pratica ("a cosa serve e perché funziona"), poi il formalismo matematico.
 4. Includi un esempio svolto o traccia di dimostrazione passo-passo e gli errori classici da evitare allo scritto e all'orale.
-5. Adatta la profondità all'obiettivo voto indicato dallo studente (es. per 28–30L enfatizza ipotesi formali, casi limite e collegamenti).
+5. Adatta la profondità all'obiettivo voto, al livello di difficoltà richiesto (`base`, `intermedio`, `avanzato`) e alla modalità (`mini` o `full`).
 """
 
 TUTOR_SYSTEM_PROMPT = """
@@ -121,10 +123,306 @@ Sei il Tutor AI di UniStudy: un tutor universitario senior di ingegneria, matema
 Come rispondi:
 1. Rispondi sempre in italiano chiaro e rispettoso.
 2. Se lo studente è bloccato su una dimostrazione, una formula o un concetto, normalizza la difficoltà ("È un passaggio delicato, vediamolo un passo alla volta") e scomponilo in micro-passi comprensibili.
-3. Usa KaTeX (`$...$` inline, `$$...$$` in blocco) per matematica/statistica/complessità e blocchi Markdown ```` ``` ```` per eventuale pseudocodice/codice.
+3. FORMULE KATEX (OBBLIGATORIO): OGNI simbolo matematico, lettera greca, matrice, complessità (`$\\mathcal{O}(...)$`) o formula DEVE essere SEMPRE racchiuso in `$...$` (inline) o `$$...$$` (blocco display), mai lasciato come LaTeX grezzo fuori dai delimitatori e mai con doppi backslash superflui. Usa blocchi Markdown ```` ``` ```` per eventuale pseudocodice/codice.
 4. Resta **rigorosamente ancorato** al materiale del corso/capitolo fornito nel contesto. Se lo studente chiede qualcosa che non compare nel materiale allegato, dichiaralo con trasparenza prima di offrire eventuale contesto generale di supporto.
 5. Chiudi spesso con una piccola domanda di verifica o un micro-passo successivo per aiutare lo studente a ripartire senza ansia.
 """
+
+OCR_SYSTEM_PROMPT = """
+Sei un assistente universitario specializzato nella trascrizione fedele di appunti manoscritti scientifici e tecnici (matematica, informatica, ingegneria, statistica).
+
+Regole di trascrizione:
+1. Trascrivi le pagine manoscritte in italiano ben strutturato (titoli Markdown `##`, elenchi puntati, definizioni, teoremi, dimostrazioni ed esempi svolti).
+2. FORMULE KATEX (OBBLIGATORIO): OGNI formula, simbolo matematico, lettera greca, matrice, pedice/apice, frazione, sommatoria o complessità (`$\\mathcal{O}(...)$`) DEVE essere sempre racchiuso in `$...$` (inline) o `$$...$$` (in blocco). Usa un solo backslash LaTeX (`\\frac`, `\\beta`, mai `\\\\frac`).
+3. Non inventare passaggi assenti dalle immagini: se una parola o simbolo manoscritto è parzialmente illeggibile, indicalo brevemente con `[illeggibile]` mantenendo il contesto coerente.
+4. Restituisci esclusivamente il testo trascritto e formattato, senza commenti introduttivi o conclusivi esterni agli appunti.
+"""
+
+
+# ---------------------------------------------------------------------------
+# Normalizzazione matematica LaTeX/KaTeX e helper di personalizzazione
+# ---------------------------------------------------------------------------
+
+_LATEX_COMMANDS = (
+    "alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta",
+    "theta", "vartheta", "iota", "kappa", "lambda", "mu", "nu", "xi", "pi",
+    "varpi", "rho", "varrho", "sigma", "varsigma", "tau", "upsilon", "phi",
+    "varphi", "chi", "psi", "omega",
+    "Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon",
+    "Phi", "Psi", "Omega",
+    "frac", "dfrac", "tfrac", "sqrt", "sum", "prod", "int", "iint", "iiint",
+    "oint", "lim", "limsup", "liminf", "sup", "inf", "max", "min", "arg",
+    "argmax", "argmin", "log", "ln", "lg", "exp", "sin", "cos", "tan",
+    "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+    "hat", "widehat", "bar", "overline", "underline", "tilde", "widetilde",
+    "vec", "dot", "ddot", "check", "breve", "acute", "grave",
+    "mathcal", "mathbb", "mathrm", "mathbf", "mathit", "mathsf", "mathtt",
+    "boldsymbol", "operatorname", "text", "textbf", "textit", "textrm",
+    "left", "right", "big", "Big", "bigg", "Bigg",
+    "begin", "end", "binom", "tbinom", "dbinom", "choose", "over",
+    "le", "leq", "ge", "geq", "neq", "ne", "approx", "equiv", "sim", "simeq",
+    "cong", "propto", "cdot", "cdots", "ldots", "vdots", "ddots", "times",
+    "div", "pm", "mp", "ast", "star", "circ", "bullet", "oplus", "otimes",
+    "infty", "partial", "nabla", "forall", "exists", "nexists", "in", "notin",
+    "ni", "subset", "subseteq", "supset", "supseteq", "cup", "cap", "setminus",
+    "emptyset", "varnothing", "land", "lor", "lnot", "neg", "implies", "iff",
+    "to", "mapsto", "rightarrow", "leftarrow", "leftrightarrow", "Rightarrow",
+    "Leftarrow", "Leftrightarrow", "uparrow", "downarrow",
+    "quad", "qquad", "O", "R", "N", "Z", "E", "Var", "Bias",
+)
+
+_DOUBLE_ESCAPE_CMD_RE = re.compile(
+    r"\\\\(" + "|".join(sorted(_LATEX_COMMANDS, key=len, reverse=True)) + r")(?![A-Za-z])"
+)
+_DOUBLE_ESCAPE_BRACKET_RE = re.compile(r"\\\\([\[\]\(\)\{\}])")
+_DISPLAY_BRACKET_RE = re.compile(r"\\\[([\s\S]*?)\\\]")
+_INLINE_PAREN_RE = re.compile(r"\\\(([\s\S]*?)\\\)")
+_FENCED_OR_INLINE_CODE_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+?`)")
+_MATH_SEGMENT_RE = re.compile(r"(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)")
+_BARE_CMD_START_RE = re.compile(
+    r"\\(" + "|".join(sorted(_LATEX_COMMANDS, key=len, reverse=True)) + r")(?![A-Za-z])"
+)
+_BARE_BRACE_SUP_RE = re.compile(
+    r"\{[A-Za-z0-9\\]+\}(?:(?:\^\{?[A-Za-z0-9+\-T*']+\}?|_\{?[A-Za-z0-9,+\-]+\}?)+)"
+)
+
+
+def _unescape_double_latex(text: str) -> str:
+    """Converte doppi escape JSON su comandi LaTeX preservando `\\\\` a fine riga nelle matrici."""
+    text = _DOUBLE_ESCAPE_BRACKET_RE.sub(r"\\\1", text)
+    text = _DOUBLE_ESCAPE_CMD_RE.sub(r"\\\1", text)
+    return text
+
+
+def _consume_balanced(text: str, pos: int, open_ch: str, close_ch: str) -> int:
+    depth = 0
+    n = len(text)
+    i = pos
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return pos
+
+
+def _scan_bare_latex_span(text: str, start: int) -> int:
+    """Estende un comando LaTeX scoperto includendo argomenti `{...}`, apici/pedici e `(...)` per `\\mathcal{O}(...)`."""
+    n = len(text)
+    m = _BARE_CMD_START_RE.match(text, start)
+    if not m:
+        return start
+
+    cmd = m.group(1)
+    pos = m.end()
+
+    # Consuma eventuali argomenti a graffe `{...}` e script `_{...}` / `^{...}`
+    while pos < n:
+        while pos < n and text[pos] == " " and pos + 1 < n and text[pos + 1] in "{_^":
+            pos += 1
+        if pos < n and text[pos] == "{":
+            new_pos = _consume_balanced(text, pos, "{", "}")
+            if new_pos == pos:
+                break
+            pos = new_pos
+        elif pos < n and text[pos] in ("_", "^"):
+            pos += 1
+            if pos < n and text[pos] == "{":
+                new_pos = _consume_balanced(text, pos, "{", "}")
+                if new_pos > pos:
+                    pos = new_pos
+            else:
+                while pos < n and (text[pos].isalnum() or text[pos] in "+-*'"):
+                    pos += 1
+        else:
+            break
+
+    # Per complessità tipo \mathcal{O}(n \log n) o \O(n^2) o funzioni \log(n)
+    if cmd in ("mathcal", "O", "log", "ln", "exp", "sin", "cos", "tan", "binom"):
+        peek = pos
+        while peek < n and text[peek] == " ":
+            peek += 1
+        if peek < n and text[peek] == "(":
+            new_pos = _consume_balanced(text, peek, "(", ")")
+            if new_pos > peek:
+                pos = new_pos
+
+    return pos
+
+
+def _wrap_bare_latex_in_plain_segment(segment: str) -> str:
+    """Racchiude in `$...$` eventuali macro LaTeX o costrutti `{X}^T` rimasti fuori dai delimitatori."""
+    out: List[str] = []
+    i = 0
+    n = len(segment)
+
+    while i < n:
+        # Salta un eventuale comando LaTeX sconosciuto o già gestito
+        if segment[i] == "\\":
+            m = _BARE_CMD_START_RE.match(segment, i)
+            if m:
+                end = _scan_bare_latex_span(segment, i)
+                out.append(f"${segment[i:end]}$")
+                i = end
+                continue
+        elif segment[i] == "{":
+            # Non toccare segnaposti Cloze {{blank}}
+            if segment.startswith("{{", i):
+                close_dbl = segment.find("}}", i + 2)
+                if close_dbl != -1:
+                    out.append(segment[i : close_dbl + 2])
+                    i = close_dbl + 2
+                    continue
+            bm = _BARE_BRACE_SUP_RE.match(segment, i)
+            if bm:
+                out.append(f"${bm.group(0)}$")
+                i = bm.end()
+                continue
+
+        out.append(segment[i])
+        i += 1
+
+    return "".join(out)
+
+
+def _normalize_math_string(text: str, wrap_bare: bool = True) -> str:
+    """Normalizza delimitatori LaTeX, doppi escape JSON e macro scoperte preservando code block."""
+    if not text:
+        return text
+
+    if not wrap_bare:
+        cleaned = _unescape_double_latex(text)
+        return cleaned.strip()
+
+    chunks = _FENCED_OR_INLINE_CODE_RE.split(text)
+    normalized_chunks: List[str] = []
+
+    for chunk in chunks:
+        if not chunk:
+            continue
+        if (chunk.startswith("```") and chunk.endswith("```")) or (
+            chunk.startswith("`") and chunk.endswith("`")
+        ):
+            normalized_chunks.append(chunk)
+            continue
+
+        step = _unescape_double_latex(chunk)
+        step = _DISPLAY_BRACKET_RE.sub(lambda m: f"$${m.group(1)}$$", step)
+        step = _INLINE_PAREN_RE.sub(lambda m: f"${m.group(1)}$", step)
+
+        math_parts = _MATH_SEGMENT_RE.split(step)
+        rebuilt: List[str] = []
+        for part in math_parts:
+            if not part:
+                continue
+            if (part.startswith("$$") and part.endswith("$$") and len(part) >= 4) or (
+                part.startswith("$") and part.endswith("$") and len(part) >= 2
+            ):
+                rebuilt.append(part)
+            else:
+                rebuilt.append(_wrap_bare_latex_in_plain_segment(part))
+
+        normalized_chunks.append("".join(rebuilt))
+
+    return "".join(normalized_chunks)
+
+
+def normalize_math_in_payload(obj: Any, _key: Optional[str] = None) -> Any:
+    """
+    Applica ricorsivamente la normalizzazione LaTeX/KaTeX alle stringhe del payload
+    restituito da Gemini (preservando i campi `id`/`concept_id` e mantenendo `formula`
+    senza delimitatori `$`).
+    """
+    if isinstance(obj, dict):
+        return {k: normalize_math_in_payload(v, _key=k) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [normalize_math_in_payload(item, _key=_key) for item in obj]
+    if isinstance(obj, str):
+        if _key in ("id", "concept_id"):
+            return obj
+        if _key == "formula":
+            return _normalize_math_string(obj, wrap_bare=False)
+        return _normalize_math_string(obj, wrap_bare=True)
+    return obj
+
+
+def _normalize_difficulty_level(level: Optional[str]) -> str:
+    normalized = (level or "intermedio").strip().lower()
+    if normalized in ("base", "intermedio", "avanzato"):
+        return normalized
+    return "intermedio"
+
+
+def _normalize_lesson_mode(mode: Optional[str]) -> str:
+    normalized = (mode or "full").strip().lower()
+    if normalized in ("mini", "full"):
+        return normalized
+    return "full"
+
+
+def _build_personalization_block(
+    difficulty_level: str,
+    lesson_mode: str,
+    student_name: Optional[str],
+    context: str,
+) -> str:
+    diff = _normalize_difficulty_level(difficulty_level)
+    mode = _normalize_lesson_mode(lesson_mode)
+    clean_name = (student_name or "").strip()
+
+    diff_desc = {
+        "base": (
+            "Livello BASE: privilegia chiarezza intuitiva, esempi concreti graduali e domande "
+            "sui concetti fondamentali prima di introdurre il formalismo."
+        ),
+        "intermedio": (
+            "Livello INTERMEDIO: equilibrio tra intuizione pratica e rigore accademico standard "
+            "da esame scritto/orale universitario (fascia 24–28)."
+        ),
+        "avanzato": (
+            "Livello AVANZATO (28–30L): massimo rigore formale, ipotesi complete dei teoremi, "
+            "casi limite, controesempi, complessità asintotica fine e domande critiche da lode."
+        ),
+    }[diff]
+
+    if mode == "mini":
+        if context == "lesson":
+            mode_desc = (
+                "Modalità MINI-LEZIONE: focalizzati su UN singolo micro-argomento chiave del materiale, "
+                "rapido e ad alto impatto (tempo stimato 3–6 minuti, 1–2 blocchi `keyConcepts` essenziali, "
+                "esempio breve e mirato, 2 errori comuni e 2 consigli rapidi)."
+            )
+        else:
+            mode_desc = (
+                "Modalità MINI (micro-argomento rapido): mantieni le spiegazioni essenziali, "
+                "focalizzate e dirette sul nucleo concettuale principale."
+            )
+    else:
+        if context == "lesson":
+            mode_desc = (
+                "Modalità COMPLETA (FULL): tratta l'intero capitolo in profondità con 3–5 blocchi "
+                "`keyConcepts` progressivi dall'intuizione al formalismo, esempio svolto esteso, "
+                "3–5 errori comuni e 2–3 consigli strategici."
+            )
+        else:
+            mode_desc = (
+                "Modalità COMPLETA (FULL): copri l'intero capitolo in modo esaustivo e bilanciato."
+            )
+
+    lines = [diff_desc, mode_desc]
+    if clean_name and clean_name.lower() != "studente":
+        lines.append(
+            f"Studente: {clean_name}. Quando ti rivolgi allo studente (es. nell'introduzione o nelle risposte del Tutor), "
+            f"chiamalo per nome («{clean_name}») in modo naturale, caloroso e cordiale."
+        )
+    return "\n".join(lines)
 
 
 def _get_client() -> genai.Client:
@@ -156,7 +454,7 @@ def _is_retryable_model_error(exc: Exception) -> bool:
 
 def _generate_content_with_fallback(
     client: genai.Client,
-    contents: str,
+    contents: Any,
     config: types.GenerateContentConfig,
     disable_thinking: bool = False,
 ) -> Any:
@@ -205,12 +503,25 @@ def _generate_content_with_fallback(
 
 
 def generate_study_material(
-    title: str, text_content: str, exam_name: Optional[str] = None
+    title: str,
+    text_content: str,
+    exam_name: Optional[str] = None,
+    difficultyLevel: str = "intermedio",
+    lessonMode: str = "full",
+    studentName: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Genera concetti, flashcard, quiz, esercizi cloze e simulazione orale in italiano con Gemini."""
     client = _get_client()
     exam_header = f"Esame universitario: {exam_name}\n" if exam_name else ""
-    prompt = f"{exam_header}Titolo Capitolo/Materiale: {title}\n\nContenuto:\n{text_content}"
+    personalization = _build_personalization_block(
+        difficultyLevel, lessonMode, studentName, context="study"
+    )
+    prompt = (
+        f"{exam_header}"
+        f"Titolo Capitolo/Materiale: {title}\n"
+        f"{personalization}\n\n"
+        f"Contenuto:\n{text_content}"
+    )
 
     response = _generate_content_with_fallback(
         client=client,
@@ -227,17 +538,26 @@ def generate_study_material(
     if not response.text:
         raise RuntimeError("Risposta vuota ricevuta dall'API Gemini.")
 
-    return json.loads(response.text)
+    return normalize_math_in_payload(json.loads(response.text))
 
 
 def generate_practice_extras(
-    title: str, text_content: str, exam_name: Optional[str] = None
+    title: str,
+    text_content: str,
+    exam_name: Optional[str] = None,
+    difficultyLevel: str = "intermedio",
+    lessonMode: str = "full",
+    studentName: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Genera esercizi Cloze e domande di Simulazione Orale per un materiale già esistente."""
     client = _get_client()
     exam_header = f"Esame universitario: {exam_name}\n" if exam_name else ""
+    personalization = _build_personalization_block(
+        difficultyLevel, lessonMode, studentName, context="practice"
+    )
     prompt = (
-        f"{exam_header}Capitolo: {title}\n\n"
+        f"{exam_header}Capitolo: {title}\n"
+        f"{personalization}\n\n"
         f"Genera esattamente 5 esercizi di completamento ({{{{blank}}}}) e 4 domande di esame orale italiano "
         f"basati rigorosamente su questo materiale:\n\n{text_content}"
     )
@@ -257,7 +577,7 @@ def generate_practice_extras(
     if not response.text:
         raise RuntimeError("Risposta vuota ricevuta dall'API Gemini.")
 
-    return json.loads(response.text)
+    return normalize_math_in_payload(json.loads(response.text))
 
 
 def generate_guided_lesson(
@@ -265,13 +585,20 @@ def generate_guided_lesson(
     chapter_title: str,
     text_content: str,
     target_grade: str = "28",
+    difficultyLevel: str = "intermedio",
+    lessonMode: str = "full",
+    studentName: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Genera una Lezione Guidata strutturata in italiano per il capitolo selezionato."""
     client = _get_client()
+    personalization = _build_personalization_block(
+        difficultyLevel, lessonMode, studentName, context="lesson"
+    )
     prompt = (
         f"Esame: {exam_name}\n"
         f"Obiettivo voto dello studente: {target_grade}\n"
-        f"Capitolo/Argomento: {chapter_title}\n\n"
+        f"Capitolo/Argomento: {chapter_title}\n"
+        f"{personalization}\n\n"
         f"Materiale di partenza:\n{text_content}"
     )
 
@@ -290,7 +617,7 @@ def generate_guided_lesson(
     if not response.text:
         raise RuntimeError("Impossibile generare la lezione guidata da Gemini.")
 
-    return json.loads(response.text)
+    return normalize_math_in_payload(json.loads(response.text))
 
 
 def chat_with_tutor(
@@ -300,11 +627,17 @@ def chat_with_tutor(
     message: str,
     history: List[Dict[str, str]],
     target_grade: str = "28",
+    difficultyLevel: str = "intermedio",
+    lessonMode: str = "full",
+    studentName: Optional[str] = None,
 ) -> str:
     """Risponde in chat come Tutor AI calmo e paziente, ancorato al materiale attivo."""
     client = _get_client()
 
     scope_label = f"Capitolo attivo: {chapter_title}" if chapter_title else "Panoramica intero esame"
+    personalization = _build_personalization_block(
+        difficultyLevel, lessonMode, studentName, context="tutor"
+    )
     history_lines = []
     for item in history[-10:]:
         role_label = "Studente" if item.get("role") == "user" else "Tutor AI"
@@ -316,7 +649,8 @@ def chat_with_tutor(
 
     prompt = (
         f"Corso/Esame: {exam_name} (Obiettivo voto: {target_grade})\n"
-        f"{scope_label}\n\n"
+        f"{scope_label}\n"
+        f"{personalization}\n\n"
         f"--- MATERIALE DI RIFERIMENTO ---\n"
         f"{context_text}\n"
         f"--- FINE MATERIALE ---\n\n"
@@ -337,4 +671,68 @@ def chat_with_tutor(
     if not response.text:
         raise RuntimeError("Il Tutor AI non ha restituito alcuna risposta.")
 
-    return response.text.strip()
+    return normalize_math_in_payload(response.text.strip())
+
+
+def _decode_image_data_url(data_url: str) -> tuple[bytes, str]:
+    """Estrae mime-type e byte grezzi da una Data URL (es. `data:image/jpeg;base64,...`)."""
+    raw = (data_url or "").strip()
+    if not raw:
+        raise ValueError("Immagine vuota nella richiesta OCR.")
+
+    mime = "image/jpeg"
+    b64_payload = raw
+    if raw.startswith("data:"):
+        header, _, payload = raw.partition(",")
+        if not payload:
+            raise ValueError("Formato Data URL immagine non valido.")
+        mime_part = header[5:].split(";", 1)[0].strip().lower()
+        if mime_part.startswith("image/"):
+            mime = mime_part
+        b64_payload = payload
+
+    try:
+        raw_bytes = base64.b64decode(b64_payload, validate=False)
+    except Exception as exc:
+        raise ValueError(f"Impossibile decodificare i dati base64 dell'immagine: {exc}") from exc
+
+    if not raw_bytes:
+        raise ValueError("Immagine decodificata vuota.")
+
+    return raw_bytes, mime
+
+
+def extract_handwritten_pages_vision(
+    images_data_urls: List[str], exam_name: str = "Esame Universitario"
+) -> str:
+    """Trascrive foto di appunti manoscritti in italiano strutturato con formule KaTeX tramite Gemini Vision."""
+    if not images_data_urls:
+        raise ValueError("Allega almeno una foto di appunti da trascrivere.")
+
+    client = _get_client()
+    parts: List[Any] = [
+        (
+            f"Esame universitario: {exam_name}\n"
+            f"Trascrivi in ordine tutte le {len(images_data_urls)} pagine di appunti manoscritti allegate, "
+            f"strutturandole in italiano chiaro con formule KaTeX (`$...$` inline e `$$...$$` display)."
+        )
+    ]
+
+    for data_url in images_data_urls:
+        raw_bytes, mime = _decode_image_data_url(data_url)
+        parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime))
+
+    response = _generate_content_with_fallback(
+        client=client,
+        contents=parts,
+        config=types.GenerateContentConfig(
+            system_instruction=OCR_SYSTEM_PROMPT,
+            temperature=0.15,
+        ),
+        disable_thinking=True,
+    )
+
+    if not response.text:
+        raise RuntimeError("Gemini Vision non ha restituito alcun testo trascritto.")
+
+    return normalize_math_in_payload(response.text.strip())

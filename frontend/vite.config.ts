@@ -23,9 +23,9 @@ export default defineConfig({
         name: "UniStudy AI — Studio Universitario",
         short_name: "UniStudy",
         description:
-          "PWA universitaria multi-esame per preparare scritto e orale (18–30L) con ripetizione spaziata SM-2, lezioni guidate e Tutor AI.",
-        theme_color: "#16a34a",
-        background_color: "#16a34a",
+          "PWA universitaria multi-esame per preparare scritto e orale (18–30L) con ripetizione spaziata, lezioni guidate e Tutor AI.",
+        theme_color: "#090B10",
+        background_color: "#090B10",
         display: "standalone",
         display_override: ["window-controls-overlay", "standalone"],
         orientation: "portrait",

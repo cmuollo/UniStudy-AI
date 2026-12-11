@@ -19,6 +19,7 @@
     "embla-carousel-react": "^8.6.0",
     "idb": "^8.0.3",
     "katex": "^0.17.0",
+    "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.4.3",
     "react": "^19.2.6",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@types/katex": "^0.16.8",
     "@types/node": "^24.12.3",
     "@types/react": "^19.2.14",

@@ -23,8 +23,15 @@ function buildMaterialFallbackText(material: NonNullable<ReturnType<typeof useAp
 }
 
 export const LessonView: React.FC = () => {
-  const { activeMaterial, activeExam, setActiveMaterial, refreshMaterials, navigateTo, goBack } =
-    useApp();
+  const {
+    activeMaterial,
+    activeExam,
+    studentName,
+    setActiveMaterial,
+    refreshMaterials,
+    navigateTo,
+    goBack,
+  } = useApp();
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +60,9 @@ export const LessonView: React.FC = () => {
         chapterTitle: activeMaterial.title,
         content: buildMaterialFallbackText(activeMaterial),
         targetGrade: activeExam?.targetGrade || '28',
+        difficultyLevel: activeMaterial.difficultyLevel || 'intermedio',
+        lessonMode: activeMaterial.lessonMode || 'mini',
+        studentName: studentName || undefined,
       });
       const updated = { ...activeMaterial, guidedLesson: result };
       await updateMaterial(updated);
@@ -70,14 +80,14 @@ export const LessonView: React.FC = () => {
   if (generating) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center select-none">
-        <div className="w-16 h-16 rounded-3xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-500 mb-5 animate-pulse">
+        <div className="w-16 h-16 rounded-3xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500 mb-5 animate-pulse">
           <Brain02Icon size={34} />
         </div>
         <h2 className="font-heading font-extrabold text-xl text-foreground mb-2">
           Preparo la tua Lezione Guidata...
         </h2>
         <p className="text-sm text-muted-foreground max-w-[280px]">
-          Sto organizzando intuizione, formule KaTeX, esempio svolto ed errori da evitare per l’obiettivo {activeExam?.targetGrade || '28'}.
+          Sto organizzando intuizione, formule, esempio svolto ed errori da evitare per l’obiettivo {activeExam?.targetGrade || '28'}.
         </p>
       </div>
     );
@@ -86,7 +96,7 @@ export const LessonView: React.FC = () => {
   if (!lesson) {
     return (
       <div className="flex-1 p-4 font-sans max-w-md md:max-w-2xl mx-auto w-full flex flex-col items-center justify-center text-center">
-        <div className="w-16 h-16 rounded-3xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-4">
+        <div className="w-16 h-16 rounded-3xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4">
           <BookOpen02Icon size={32} />
         </div>
         <h2 className="font-heading font-extrabold text-xl text-foreground mb-2">
@@ -104,10 +114,10 @@ export const LessonView: React.FC = () => {
 
         <button
           onClick={handleGenerateLesson}
-          className="px-6 py-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+          className="px-6 py-3.5 arcade-btn text-sm hover:scale-[1.02] flex items-center gap-2"
         >
           <SparklesIcon size={16} />
-          Genera Lezione Guidata con Gemini
+          Genera Lezione Guidata
         </button>
       </div>
     );
@@ -116,7 +126,7 @@ export const LessonView: React.FC = () => {
   return (
     <div className="flex-1 p-4 font-sans max-w-md md:max-w-2xl mx-auto w-full space-y-5">
       {/* HEADER LEZIONE */}
-      <div className="p-5 rounded-3xl bg-gradient-to-br from-indigo-600 to-violet-700 dark:from-indigo-800 dark:to-violet-900 text-white shadow-md">
+      <div className="p-5 rounded-3xl bg-gradient-to-br from-blue-600 to-blue-800 dark:from-blue-700 dark:to-slate-900 border border-blue-400/20 text-white shadow-md">
         <div className="flex items-center justify-between gap-2 mb-2">
           <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15">
             Lezione Guidata

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { saveQuizResult } from '../../../db/db';
+import { incrementMaterialErrors, saveQuizResult } from '../../../db/db';
 import { QuizQuestion } from '../../../types';
 import { MixedTextRenderer } from '../../ui/MathRenderer';
 import {
@@ -35,7 +35,7 @@ export const QuizView: React.FC = () => {
     setIsAnswered(false);
     setMissedConceptIds([]);
     setStartTime(Date.now());
-  }, [activeMaterial]);
+  }, [activeMaterial?.id]);
 
   if (!activeMaterial) return null;
 
@@ -48,6 +48,7 @@ export const QuizView: React.FC = () => {
     if (optionIdx === q.correct) {
       setScore((prev) => prev + 1);
     } else {
+      incrementMaterialErrors(activeMaterial.id, 1).catch(() => {});
       const associatedConcept =
         activeMaterial.concepts.find(
           (c) =>
@@ -158,7 +159,7 @@ export const QuizView: React.FC = () => {
             Ripeti Quiz
           </button>
           <button
-            onClick={() => navigateTo('detail')}
+            onClick={() => navigateTo('unit-hub')}
             className="w-full py-3.5 bg-muted text-foreground hover:bg-muted/80 font-bold rounded-2xl transition-all cursor-pointer text-sm"
           >
             Torna al Capitolo

@@ -1,4 +1,33 @@
-export type ExamColor = 'emerald' | 'teal' | 'indigo' | 'amber' | 'rose' | 'violet';
+export type ExamColor = 'blue' | 'emerald' | 'teal' | 'amber' | 'rose' | 'cyan';
+
+export type SourceCategory = 'book' | 'slides' | 'handwritten';
+export type DifficultyLevel = 'base' | 'intermedio' | 'avanzato';
+export type LessonMode = 'mini' | 'full';
+
+export interface CatalogCourse {
+  id: string;
+  name: string;
+  code?: string;
+  cfu?: number;
+  semester?: string;
+  curricula: string[];
+  isCustom?: boolean;
+}
+
+export interface StoredDocument {
+  id: string;
+  examId: string;
+  name: string;
+  fileType: 'pdf' | 'tex' | 'docx' | 'md' | 'txt' | 'image';
+  sourceCategory: SourceCategory;
+  sizeBytes: number;
+  totalPages: number;
+  sections: DocumentSection[];
+  blob?: Blob;
+  rawText?: string;
+  previewDataUrl?: string;
+  createdAt: number;
+}
 
 export interface Exam {
   id: string;
@@ -10,6 +39,10 @@ export interface Exam {
   totalPages?: number;
   color: ExamColor;
   createdAt: number;
+  cfu?: number;
+  curriculum?: string;
+  knowledgeLevel?: DifficultyLevel;
+  deadlineDays?: number;
 }
 
 export interface Concept {
@@ -90,6 +123,15 @@ export interface Material {
   completed?: boolean;
   createdAt: number;
   isTruncated?: boolean;
+  unitOrder?: number;
+  lessonMode?: LessonMode;
+  difficultyLevel?: DifficultyLevel;
+  alreadyStudied?: boolean;
+  documentIds?: string[];
+  selectedPages?: number[];
+  selectedSectionIds?: string[];
+  isPlannedOnly?: boolean;
+  errorsCount?: number;
 }
 
 export interface CardState {
