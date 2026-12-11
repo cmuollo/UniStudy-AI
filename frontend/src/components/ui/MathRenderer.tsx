@@ -1,6 +1,236 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useMemo } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
+
+const KATEX_MACROS: Record<string, string> = {
+  '\\R': '\\mathbb{R}',
+  '\\N': '\\mathbb{N}',
+  '\\Z': '\\mathbb{Z}',
+  '\\E': '\\mathbb{E}',
+  '\\Var': '\\mathrm{Var}',
+  '\\Bias': '\\mathrm{Bias}',
+  '\\O': '\\mathcal{O}',
+};
+
+const LATEX_COMMANDS = [
+  'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta',
+  'theta', 'vartheta', 'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'pi',
+  'varpi', 'rho', 'varrho', 'sigma', 'varsigma', 'tau', 'upsilon', 'phi',
+  'varphi', 'chi', 'psi', 'omega',
+  'Gamma', 'Delta', 'Theta', 'Lambda', 'Xi', 'Pi', 'Sigma', 'Upsilon',
+  'Phi', 'Psi', 'Omega',
+  'frac', 'dfrac', 'tfrac', 'sqrt', 'sum', 'prod', 'int', 'iint', 'iiint',
+  'oint', 'lim', 'limsup', 'liminf', 'sup', 'inf', 'max', 'min', 'arg',
+  'argmax', 'argmin', 'log', 'ln', 'lg', 'exp', 'sin', 'cos', 'tan',
+  'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh',
+  'hat', 'widehat', 'bar', 'overline', 'underline', 'tilde', 'widetilde',
+  'vec', 'dot', 'ddot', 'check', 'breve', 'acute', 'grave',
+  'mathcal', 'mathbb', 'mathrm', 'mathbf', 'mathit', 'mathsf', 'mathtt',
+  'boldsymbol', 'operatorname', 'text', 'textbf', 'textit', 'textrm',
+  'left', 'right', 'big', 'Big', 'bigg', 'Bigg',
+  'begin', 'end', 'binom', 'tbinom', 'dbinom', 'choose', 'over',
+  'le', 'leq', 'ge', 'geq', 'neq', 'ne', 'approx', 'equiv', 'sim', 'simeq',
+  'cong', 'propto', 'cdot', 'cdots', 'ldots', 'vdots', 'ddots', 'times',
+  'div', 'pm', 'mp', 'ast', 'star', 'circ', 'bullet', 'oplus', 'otimes',
+  'infty', 'partial', 'nabla', 'forall', 'exists', 'nexists', 'in', 'notin',
+  'ni', 'subset', 'subseteq', 'supset', 'supseteq', 'cup', 'cap', 'setminus',
+  'emptyset', 'varnothing', 'land', 'lor', 'lnot', 'neg', 'implies', 'iff',
+  'to', 'mapsto', 'rightarrow', 'leftarrow', 'leftrightarrow', 'Rightarrow',
+  'Leftarrow', 'Leftrightarrow', 'uparrow', 'downarrow',
+  'quad', 'qquad', 'O', 'R', 'N', 'Z', 'E', 'Var', 'Bias',
+];
+
+const SORTED_COMMANDS_PATTERN = [...LATEX_COMMANDS]
+  .sort((a, b) => b.length - a.length)
+  .join('|');
+
+const DOUBLE_ESCAPE_CMD_RE = new RegExp(
+  `\\\\\\\\(${SORTED_COMMANDS_PATTERN})(?![A-Za-z])`,
+  'g'
+);
+const DOUBLE_ESCAPE_BRACKET_RE = /\\\\([[\](){}])/g;
+const BARE_CMD_AT_START_RE = new RegExp(
+  `^\\\\(${SORTED_COMMANDS_PATTERN})(?![A-Za-z])`
+);
+const BARE_BRACE_SUP_AT_START_RE =
+  /^\{[A-Za-z0-9\\]+\}(?:\^\{?[A-Za-z0-9+\-T*']+\}?|_\{?[A-Za-z0-9,+\-]+\}?)+/;
+
+const PARENS_COMMANDS = new Set([
+  'mathcal', 'O', 'log', 'ln', 'exp', 'sin', 'cos', 'tan', 'binom',
+]);
+
+function unescapeDoubleLatex(input: string): string {
+  return input
+    .replace(DOUBLE_ESCAPE_BRACKET_RE, (_m, ch) => `\\${ch}`)
+    .replace(DOUBLE_ESCAPE_CMD_RE, (_m, cmd) => `\\${cmd}`);
+}
+
+function consumeBalanced(
+  text: string,
+  startPos: number,
+  openCh: string,
+  closeCh: string
+): number {
+  let depth = 0;
+  let i = startPos;
+  const n = text.length;
+  while (i < n) {
+    const ch = text[i];
+    if (ch === '\\' && i + 1 < n) {
+      i += 2;
+      continue;
+    }
+    if (ch === openCh) {
+      depth += 1;
+    } else if (ch === closeCh) {
+      depth -= 1;
+      if (depth === 0) {
+        return i + 1;
+      }
+    }
+    i += 1;
+  }
+  return startPos;
+}
+
+function scanBareLatexSpan(text: string, start: number): number {
+  const slice = text.slice(start);
+  const match = BARE_CMD_AT_START_RE.exec(slice);
+  if (!match) return start;
+
+  const cmd = match[1];
+  let pos = start + match[0].length;
+  const n = text.length;
+
+  while (pos < n) {
+    while (pos < n && text[pos] === ' ' && pos + 1 < n && '{_^'.includes(text[pos + 1])) {
+      pos += 1;
+    }
+    if (pos < n && text[pos] === '{') {
+      const nextPos = consumeBalanced(text, pos, '{', '}');
+      if (nextPos === pos) break;
+      pos = nextPos;
+    } else if (pos < n && (text[pos] === '_' || text[pos] === '^')) {
+      pos += 1;
+      if (pos < n && text[pos] === '{') {
+        const nextPos = consumeBalanced(text, pos, '{', '}');
+        if (nextPos > pos) pos = nextPos;
+      } else {
+        while (pos < n && /[A-Za-z0-9+\-*']/.test(text[pos])) {
+          pos += 1;
+        }
+      }
+    } else {
+      break;
+    }
+  }
+
+  if (PARENS_COMMANDS.has(cmd)) {
+    let peek = pos;
+    while (peek < n && text[peek] === ' ') peek += 1;
+    if (peek < n && text[peek] === '(') {
+      const nextPos = consumeBalanced(text, peek, '(', ')');
+      if (nextPos > peek) pos = nextPos;
+    }
+  }
+
+  return pos;
+}
+
+function wrapBareLatexInPlainSegment(segment: string): string {
+  let out = '';
+  let i = 0;
+  const n = segment.length;
+
+  while (i < n) {
+    if (segment[i] === '\\') {
+      const end = scanBareLatexSpan(segment, i);
+      if (end > i) {
+        out += `$${segment.slice(i, end)}$`;
+        i = end;
+        continue;
+      }
+    } else if (segment[i] === '{') {
+      if (segment.startsWith('{{', i)) {
+        const closeDbl = segment.indexOf('}}', i + 2);
+        if (closeDbl !== -1) {
+          out += segment.slice(i, closeDbl + 2);
+          i = closeDbl + 2;
+          continue;
+        }
+      }
+      const braceMatch = BARE_BRACE_SUP_AT_START_RE.exec(segment.slice(i));
+      if (braceMatch) {
+        out += `$${braceMatch[0]}$`;
+        i += braceMatch[0].length;
+        continue;
+      }
+    }
+
+    out += segment[i];
+    i += 1;
+  }
+
+  return out;
+}
+
+export function sanitizeFormula(raw: string): string {
+  if (!raw) return '';
+  let cleaned = unescapeDoubleLatex(raw.trim());
+
+  if (cleaned.startsWith('$$') && cleaned.endsWith('$$') && cleaned.length >= 4) {
+    cleaned = cleaned.slice(2, -2).trim();
+  } else if (cleaned.startsWith('\\[') && cleaned.endsWith('\\]') && cleaned.length >= 4) {
+    cleaned = cleaned.slice(2, -2).trim();
+  } else if (cleaned.startsWith('\\(') && cleaned.endsWith('\\)') && cleaned.length >= 4) {
+    cleaned = cleaned.slice(2, -2).trim();
+  } else if (
+    cleaned.startsWith('$') &&
+    cleaned.endsWith('$') &&
+    cleaned.length >= 2 &&
+    !cleaned.slice(1, -1).includes('$')
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+
+  return cleaned;
+}
+
+export function sanitizeMathText(raw: string): string {
+  if (!raw) return '';
+
+  const chunks = raw.split(/(```[\s\S]*?```|`[^`\n]+?`)/g);
+  return chunks
+    .map((chunk) => {
+      if (!chunk) return '';
+      if (
+        (chunk.startsWith('```') && chunk.endsWith('```')) ||
+        (chunk.startsWith('`') && chunk.endsWith('`'))
+      ) {
+        return chunk;
+      }
+
+      const withSingleEscapes = unescapeDoubleLatex(chunk);
+      const withNormalizedDelimiters = withSingleEscapes
+        .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `$$${inner}$$`)
+        .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${inner}$`);
+
+      const mathParts = withNormalizedDelimiters.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
+      return mathParts
+        .map((part) => {
+          if (!part) return '';
+          if (
+            (part.startsWith('$$') && part.endsWith('$$') && part.length >= 4) ||
+            (part.startsWith('$') && part.endsWith('$') && part.length >= 2)
+          ) {
+            return part;
+          }
+          return wrapBareLatexInPlainSegment(part);
+        })
+        .join('');
+    })
+    .join('');
+}
 
 interface MathRendererProps {
   formula: string;
@@ -13,46 +243,47 @@ export const MathRenderer: React.FC<MathRendererProps> = ({
   displayMode = false,
   className = '',
 }) => {
-  const containerRef = useRef<HTMLElement>(null);
+  const cleanFormula = useMemo(() => sanitizeFormula(formula), [formula]);
 
-  useEffect(() => {
-    if (containerRef.current) {
-      try {
-        katex.render(formula, containerRef.current, {
-          displayMode,
-          throwOnError: false,
-          trust: true,
-          strict: false,
-        });
-      } catch (err) {
-        console.error('Errore rendering KaTeX:', err);
-        containerRef.current.textContent = formula;
-      }
+  const renderedHtml = useMemo(() => {
+    if (!cleanFormula) return '';
+    try {
+      return katex.renderToString(cleanFormula, {
+        displayMode,
+        throwOnError: false,
+        strict: false,
+        trust: true,
+        macros: KATEX_MACROS,
+      });
+    } catch (err) {
+      console.error('Errore rendering KaTeX:', err);
+      return '';
     }
-  }, [formula, displayMode]);
+  }, [cleanFormula, displayMode]);
+
+  if (!renderedHtml) {
+    if (displayMode) {
+      return <div className={`math-wrapper ${className}`}>{cleanFormula}</div>;
+    }
+    return <span className={`inline-math-container ${className}`}>{cleanFormula}</span>;
+  }
 
   if (displayMode) {
     return (
       <div
-        ref={containerRef as React.RefObject<HTMLDivElement>}
         className={`math-wrapper ${className}`}
+        dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
     );
   }
 
   return (
     <span
-      ref={containerRef as React.RefObject<HTMLSpanElement>}
       className={`inline-math-container ${className}`}
+      dangerouslySetInnerHTML={{ __html: renderedHtml }}
     />
   );
 };
-
-function normalizeDelimiters(input: string): string {
-  return input
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `$$${inner}$$`)
-    .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${inner}$`);
-}
 
 interface MixedTextRendererProps {
   text: string;
@@ -63,10 +294,10 @@ export const MixedTextRenderer: React.FC<MixedTextRendererProps> = ({
   text,
   className = '',
 }) => {
-  if (!text) return null;
+  const sanitized = useMemo(() => sanitizeMathText(text), [text]);
+  if (!sanitized) return null;
 
-  const normalized = normalizeDelimiters(text);
-  const parts = normalized.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
+  const parts = sanitized.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
 
   return (
     <span className={className}>

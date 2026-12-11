@@ -1,0 +1,515 @@
+[
+  {
+    "id": "unisa_1",
+    "name": "Agentic AI",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_2",
+    "name": "Agile Software Processes and DevOps",
+    "code": "IE227S0015",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Enterprise Software Architectures"
+    ]
+  },
+  {
+    "id": "unisa_3",
+    "name": "Algoritmi e Protocolli per la Sicurezza",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_4",
+    "name": "Artificial Intelligence for Cybersecurity",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity"
+    ]
+  },
+  {
+    "id": "unisa_5",
+    "name": "Artificial Vision",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_6",
+    "name": "Automazione",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_7",
+    "name": "Autonomous and Connected Vehicles",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_8",
+    "name": "Autonomous Robotics for Land, Sea and Sky Missions",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_9",
+    "name": "Biometry and Behavior Analysis",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_10",
+    "name": "Blockchains",
+    "code": "IE227S0019",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Cybersecurity"
+    ]
+  },
+  {
+    "id": "unisa_11",
+    "name": "Cloud Systems and Advanced Networking",
+    "code": "IE227S0015",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Enterprise Software Architectures"
+    ]
+  },
+  {
+    "id": "unisa_12",
+    "name": "Cognitive Robotics",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_13",
+    "name": "Control Systems Engineering",
+    "code": "IE227S0017",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_14",
+    "name": "Data Management Systems",
+    "code": "IE227S0015",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Enterprise Software Architectures"
+    ]
+  },
+  {
+    "id": "unisa_15",
+    "name": "Data Science",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_16",
+    "name": "Design and Analysis of Algorithms",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_17",
+    "name": "Design of Embedded Digital Controllers",
+    "code": "IE227S0017",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_18",
+    "name": "Embedded Systems Design",
+    "code": "IE227S0017",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_19",
+    "name": "Generative AI",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "",
+    "curricula": [
+      "Offerta Formativa LM-32"
+    ]
+  },
+  {
+    "id": "unisa_20",
+    "name": "Generative AI and LLM Design",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_21",
+    "name": "Gestione dell'Innovazione e della Tecnologia",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_22",
+    "name": "Healthcare Information Systems and Applications",
+    "code": "IE227S0016",
+    "cfu": 12,
+    "semester": "",
+    "curricula": [
+      "Offerta Formativa LM-32"
+    ]
+  },
+  {
+    "id": "unisa_23",
+    "name": "High Performance Computing",
+    "code": "IE227S0015",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Enterprise Software Architectures"
+    ]
+  },
+  {
+    "id": "unisa_24",
+    "name": "Intelligent Robot Navigation",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_25",
+    "name": "IoT Systems Design",
+    "code": "IE227S0017",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_26",
+    "name": "Learning for Next Generation Networks",
+    "code": "IE227S0015",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Enterprise Software Architectures"
+    ]
+  },
+  {
+    "id": "unisa_27",
+    "name": "Lingua Inglese",
+    "code": "IE227S0016",
+    "cfu": 3,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_28",
+    "name": "Machine Learning",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_29",
+    "name": "Medical Image Analysis",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_30",
+    "name": "Medical Robotics",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_31",
+    "name": "Natural Language Processing and Large Language Models",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "",
+    "curricula": [
+      "Offerta Formativa LM-32"
+    ]
+  },
+  {
+    "id": "unisa_32",
+    "name": "Penetration Testing and Ethical Hacking",
+    "code": "IE227S0019",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Cybersecurity"
+    ]
+  },
+  {
+    "id": "unisa_33",
+    "name": "Physics for Biomedical Applications",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_34",
+    "name": "Quantum Computing",
+    "code": "IE227S0015",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Enterprise Software Architectures"
+    ]
+  },
+  {
+    "id": "unisa_35",
+    "name": "Real Time Systems and Applications",
+    "code": "IE227S0017",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_36",
+    "name": "Robotic Systems",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics"
+    ]
+  },
+  {
+    "id": "unisa_37",
+    "name": "Secure Cloud Computing",
+    "code": "IE227S0019",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Cybersecurity"
+    ]
+  },
+  {
+    "id": "unisa_38",
+    "name": "Secure Programming",
+    "code": "IE227S0019",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Cybersecurity"
+    ]
+  },
+  {
+    "id": "unisa_39",
+    "name": "Sistemi Embedded",
+    "code": "IE227S0016",
+    "cfu": 9,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_40",
+    "name": "Sistemi Multi-Agente",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_41",
+    "name": "Situation Awareness",
+    "code": "IE227S0019",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Cybersecurity"
+    ]
+  },
+  {
+    "id": "unisa_42",
+    "name": "Software Architecture Design",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_43",
+    "name": "Software Architectures for Enterprise Systems",
+    "code": "IE227S0015",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Enterprise Software Architectures"
+    ]
+  },
+  {
+    "id": "unisa_44",
+    "name": "System on Chip",
+    "code": "IE227S0017",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_45",
+    "name": "System Programming Languages",
+    "code": "IE227S0017",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_46",
+    "name": "System Safety Engineering",
+    "code": "IE227S0016",
+    "cfu": 6,
+    "semester": "2° Semestre",
+    "curricula": [
+      "Artificial Intelligence & Robotics",
+      "Cybersecurity",
+      "Enterprise Software Architectures",
+      "IoT & Embedded Systems"
+    ]
+  },
+  {
+    "id": "unisa_47",
+    "name": "Systems and Networks Security",
+    "code": "IE227S0019",
+    "cfu": 9,
+    "semester": "1° Semestre",
+    "curricula": [
+      "Cybersecurity"
+    ]
+  }
+]

@@ -1,18 +1,59 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { DocumentSection, InspectFileResult } from '../types';
+import mammoth from 'mammoth';
+import {
+  DocumentSection,
+  InspectFileResult,
+  SourceCategory,
+  StoredDocument,
+} from '../types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 const CHARS_PER_PAGE = 2500;
-const PDF_CHUNK_PAGES = 15;
+const BOOK_CHUNK_PAGES = 15;
+const SLIDES_CHUNK_PAGES = 8;
+const TEXT_CHUNK_CHARS = 12000;
+const VISION_MAX_BYTES = 480 * 1024;
 
 const CHAPTER_HEADING_RE =
   /^(?:Capitolo|Chapter|Sezione|Section|Parte|Part|Lezione|Modulo|Unit[àa])\s+[\dIVX]+[\s:.\-–—].*|^\d+(?:\.\d+)?\s+[A-ZÀ-Ü][^\n]{3,80}$/i;
 
-export function supportsClientParsing(filename: string): boolean {
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
+const TEXT_EXTENSIONS = ['tex', 'md', 'txt', 'docx'];
+
+const pdfProxyCache = new WeakMap<Blob, Promise<pdfjsLib.PDFDocumentProxy>>();
+
+async function getCachedPdfDocument(blob: Blob): Promise<pdfjsLib.PDFDocumentProxy> {
+  const existing = pdfProxyCache.get(blob);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const buffer = await blob.arrayBuffer();
+    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+    return loadingTask.promise;
+  })();
+
+  pdfProxyCache.set(blob, promise);
+  promise.catch(() => {
+    pdfProxyCache.delete(blob);
+  });
+  return promise;
+}
+
+export function detectFileType(filename: string): StoredDocument['fileType'] | null {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
-  return ['pdf', 'tex', 'md', 'txt'].includes(ext);
+  if (ext === 'pdf') return 'pdf';
+  if (ext === 'tex') return 'tex';
+  if (ext === 'docx') return 'docx';
+  if (ext === 'md') return 'md';
+  if (ext === 'txt') return 'txt';
+  if (IMAGE_EXTENSIONS.includes(ext)) return 'image';
+  return null;
+}
+
+export function supportsClientParsing(filename: string): boolean {
+  return detectFileType(filename) !== null;
 }
 
 function extractBracedArg(text: string, startIdx: number): [string, number] {
@@ -211,73 +252,111 @@ export function cleanMarkdownText(raw: string): string {
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function cleanPlainText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 interface TextSliceSection extends DocumentSection {
   _startChar: number;
   _endChar: number;
 }
 
-function splitTextSections(raw: string, ext: string): TextSliceSection[] {
+function buildMatchedSections(
+  rawLen: number,
+  matches: { index: number; title: string }[]
+): TextSliceSection[] {
   const sections: TextSliceSection[] = [];
+  if (matches[0].index > 300) {
+    const endChar = matches[0].index;
+    sections.push({
+      id: 'sec_0',
+      title: 'Introduzione / Premessa',
+      startPage: 1,
+      endPage: Math.max(1, Math.ceil(endChar / CHARS_PER_PAGE)),
+      charCount: endChar,
+      _startChar: 0,
+      _endChar: endChar,
+    });
+  }
+  for (let i = 0; i < matches.length; i++) {
+    const startChar = matches[i].index;
+    const endChar = i + 1 < matches.length ? matches[i + 1].index : rawLen;
+    const startPage = Math.max(1, Math.floor(startChar / CHARS_PER_PAGE) + 1);
+    const endPage = Math.max(startPage, Math.ceil(endChar / CHARS_PER_PAGE));
+    sections.push({
+      id: `sec_${i + 1}`,
+      title: matches[i].title,
+      startPage,
+      endPage,
+      charCount: endChar - startChar,
+      _startChar: startChar,
+      _endChar: endChar,
+    });
+  }
+  return sections;
+}
 
+function splitTextSections(raw: string, ext: string): TextSliceSection[] {
   if (ext === 'tex') {
-    const re = /(^|\n)\s*\\(chapter|section)\*?\{([^\n{}]{1,100})\}/g;
-    const matches: { index: number; title: string }[] = [];
+    const latexRe = /(^|\n)\s*\\(chapter|section)\*?\{([^\n{}]{1,100})\}/g;
+    const latexMatches: { index: number; title: string }[] = [];
     let m: RegExpExecArray | null;
-    while ((m = re.exec(raw)) !== null) {
-      matches.push({ index: m.index, title: m[3].trim() });
+    while ((m = latexRe.exec(raw)) !== null) {
+      latexMatches.push({ index: m.index, title: m[3].trim() });
     }
-    if (matches.length >= 2) {
-      for (let i = 0; i < matches.length; i++) {
-        const startChar = matches[i].index;
-        const endChar = i + 1 < matches.length ? matches[i + 1].index : raw.length;
-        const startPage = Math.max(1, Math.floor(startChar / CHARS_PER_PAGE) + 1);
-        const endPage = Math.max(startPage, Math.ceil(endChar / CHARS_PER_PAGE));
-        sections.push({
-          id: `sec_${i + 1}`,
-          title: matches[i].title,
-          startPage,
-          endPage,
-          charCount: endChar - startChar,
-          _startChar: startChar,
-          _endChar: endChar,
-        });
-      }
-      return sections;
+    if (latexMatches.length >= 2) {
+      return buildMatchedSections(raw.length, latexMatches);
     }
   }
 
-  if (ext === 'md') {
-    const re = /(?:^|\n)(#{1,2})\s+([^\n]{2,100})/g;
-    const matches: { index: number; title: string }[] = [];
+  if (ext === 'md' || ext === 'tex') {
+    const mdRe = /(?:^|\n)(#{1,2})\s+([^\n]{2,100})/g;
+    const mdMatches: { index: number; title: string }[] = [];
     let m: RegExpExecArray | null;
-    while ((m = re.exec(raw)) !== null) {
-      matches.push({ index: m.index, title: m[2].trim() });
+    while ((m = mdRe.exec(raw)) !== null) {
+      mdMatches.push({ index: m.index, title: m[2].trim() });
     }
-    if (matches.length >= 2) {
-      for (let i = 0; i < matches.length; i++) {
-        const startChar = matches[i].index;
-        const endChar = i + 1 < matches.length ? matches[i + 1].index : raw.length;
-        const startPage = Math.max(1, Math.floor(startChar / CHARS_PER_PAGE) + 1);
-        const endPage = Math.max(startPage, Math.ceil(endChar / CHARS_PER_PAGE));
-        sections.push({
-          id: `sec_${i + 1}`,
-          title: matches[i].title,
-          startPage,
-          endPage,
-          charCount: endChar - startChar,
-          _startChar: startChar,
-          _endChar: endChar,
-        });
-      }
-      return sections;
+    if (mdMatches.length >= 2) {
+      return buildMatchedSections(raw.length, mdMatches);
     }
   }
 
-  const chunkSize = 15000;
-  if (raw.length > chunkSize) {
+  if (ext === 'docx' || ext === 'txt') {
+    const lineMatches: { index: number; title: string }[] = [];
+    let offset = 0;
+    const lines = raw.split('\n');
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed.length >= 4 && trimmed.length <= 95 && CHAPTER_HEADING_RE.test(trimmed)) {
+        const lastIdx = lineMatches.length > 0 ? lineMatches[lineMatches.length - 1].index : -1000;
+        if (offset - lastIdx >= 250) {
+          lineMatches.push({ index: offset, title: trimmed });
+        }
+      }
+      offset += line.length + 1;
+    }
+    if (lineMatches.length >= 2) {
+      return buildMatchedSections(raw.length, lineMatches);
+    }
+  }
+
+  if (raw.length > TEXT_CHUNK_CHARS) {
+    const sections: TextSliceSection[] = [];
     let idx = 1;
-    for (let start = 0; start < raw.length; start += chunkSize) {
-      const end = Math.min(raw.length, start + chunkSize);
+    let start = 0;
+    while (start < raw.length) {
+      let end = Math.min(raw.length, start + TEXT_CHUNK_CHARS);
+      if (end < raw.length) {
+        const breakPos = raw.lastIndexOf('\n\n', end);
+        if (breakPos > start + TEXT_CHUNK_CHARS * 0.6) {
+          end = breakPos;
+        }
+      }
       const startPage = Math.max(1, Math.floor(start / CHARS_PER_PAGE) + 1);
       const endPage = Math.max(startPage, Math.ceil(end / CHARS_PER_PAGE));
       sections.push({
@@ -289,6 +368,7 @@ function splitTextSections(raw: string, ext: string): TextSliceSection[] {
         _startChar: start,
         _endChar: end,
       });
+      start = end;
       idx++;
     }
     return sections;
@@ -346,13 +426,242 @@ async function flattenOutline(
   return results;
 }
 
-export async function inspectFileClient(
-  file: File,
+async function buildPdfSections(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  totalPages: number,
+  sourceCategory: SourceCategory,
   onProgress?: (pct: number) => void
-): Promise<InspectFileResult> {
-  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+): Promise<DocumentSection[]> {
+  if (sourceCategory === 'handwritten') {
+    const sections: DocumentSection[] = [];
+    for (let p = 1; p <= totalPages; p++) {
+      sections.push({
+        id: `sec_${p}`,
+        title: `Pagina ${p}`,
+        startPage: p,
+        endPage: p,
+      });
+    }
+    return sections;
+  }
 
-  if (ext === 'pdf') {
+  let candidates: { title: string; page: number }[] = [];
+  try {
+    const outline = await pdf.getOutline();
+    if (outline && outline.length > 0) {
+      candidates = await flattenOutline(pdf, outline);
+    }
+  } catch {
+    candidates = [];
+  }
+
+  const seen = new Set<number>();
+  let deduped = candidates
+    .sort((a, b) => a.page - b.page)
+    .filter((c) => {
+      if (c.page < 1 || c.page > totalPages || seen.has(c.page)) return false;
+      seen.add(c.page);
+      return true;
+    });
+
+  if (deduped.length < 2 && totalPages > 1 && totalPages <= 120) {
+    const hits: { title: string; page: number }[] = [];
+    for (let p = 1; p <= totalPages; p++) {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      const textLines = tc.items
+        .map((it) => ('str' in it ? it.str : ''))
+        .join(' ')
+        .split(/\s{2,}|\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 6);
+
+      for (const ln of textLines) {
+        if (ln.length <= 95 && CHAPTER_HEADING_RE.test(ln)) {
+          hits.push({ title: ln.slice(0, 90), page: p });
+          break;
+        }
+      }
+      if (p % 10 === 0) {
+        onProgress?.(60 + Math.round((p / totalPages) * 35));
+      }
+    }
+    if (hits.length >= 2) deduped = hits;
+  }
+
+  const sections: DocumentSection[] = [];
+  if (deduped.length >= 2) {
+    if (deduped[0].page > 1) {
+      sections.push({
+        id: 'sec_0',
+        title: 'Introduzione / Indice iniziale',
+        startPage: 1,
+        endPage: deduped[0].page - 1,
+      });
+    }
+    for (let i = 0; i < deduped.length; i++) {
+      const startP = deduped[i].page;
+      const endP = i + 1 < deduped.length ? Math.max(startP, deduped[i + 1].page - 1) : totalPages;
+      sections.push({
+        id: `sec_${i + 1}`,
+        title: deduped[i].title,
+        startPage: startP,
+        endPage: endP,
+      });
+    }
+    return sections;
+  }
+
+  const chunkPages = sourceCategory === 'slides' ? SLIDES_CHUNK_PAGES : BOOK_CHUNK_PAGES;
+  const unitLabel = sourceCategory === 'slides' ? 'Slide' : 'Pagine';
+
+  if (totalPages > chunkPages) {
+    let chunkIdx = 1;
+    for (let startP = 1; startP <= totalPages; startP += chunkPages) {
+      const endP = Math.min(totalPages, startP + chunkPages - 1);
+      sections.push({
+        id: `sec_${chunkIdx}`,
+        title: `Blocco ${chunkIdx} (${unitLabel} ${startP}–${endP})`,
+        startPage: startP,
+        endPage: endP,
+      });
+      chunkIdx++;
+    }
+  } else {
+    sections.push({
+      id: 'sec_1',
+      title: `Documento completo (${unitLabel} 1–${totalPages})`,
+      startPage: 1,
+      endPage: totalPages,
+    });
+  }
+
+  return sections;
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  const base64Len = commaIdx >= 0 ? dataUrl.length - commaIdx - 1 : dataUrl.length;
+  return Math.ceil((base64Len * 3) / 4);
+}
+
+function encodeCanvasForVision(canvas: HTMLCanvasElement, initialQuality: number): string {
+  const qualities = [initialQuality, 0.66, 0.54, 0.42];
+  let out = canvas.toDataURL('image/jpeg', initialQuality);
+  for (let i = 1; i < qualities.length; i++) {
+    if (estimateDataUrlBytes(out) <= VISION_MAX_BYTES) break;
+    out = canvas.toDataURL('image/jpeg', qualities[i]);
+  }
+  return out;
+}
+
+export async function renderPdfPageThumbnail(
+  blob: Blob,
+  pageNum: number,
+  scale = 0.45
+): Promise<string> {
+  const pdf = await getCachedPdfDocument(blob);
+  const clampedPage = Math.max(1, Math.min(pdf.numPages, pageNum));
+  const page = await pdf.getPage(clampedPage);
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Impossibile inizializzare la grafica per l’anteprima.');
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  await page.render({ canvas, viewport }).promise;
+  return canvas.toDataURL('image/jpeg', 0.75);
+}
+
+export async function renderPdfPageForVision(blob: Blob, pageNum: number): Promise<string> {
+  const pdf = await getCachedPdfDocument(blob);
+  const clampedPage = Math.max(1, Math.min(pdf.numPages, pageNum));
+  const page = await pdf.getPage(clampedPage);
+
+  const baseViewport = page.getViewport({ scale: 1 });
+  const scale = Math.min(2.2, 1400 / Math.max(1, baseViewport.width));
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Impossibile preparare la pagina per la lettura.');
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  await page.render({ canvas, viewport }).promise;
+  return encodeCanvasForVision(canvas, 0.78);
+}
+
+export async function compressImageForVision(
+  blob: Blob,
+  maxWidth = 1400,
+  quality = 0.78
+): Promise<string> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Impossibile leggere il file immagine.'));
+      el.src = objectUrl;
+    });
+
+    const ratio = img.width > maxWidth ? maxWidth / img.width : 1;
+    const width = Math.max(1, Math.round(img.width * ratio));
+    const height = Math.max(1, Math.round(img.height * ratio));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Impossibile elaborare l’immagine.');
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    return encodeCanvasForVision(canvas, quality);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function inspectFileToStoredDocument(
+  file: File,
+  examId: string,
+  sourceCategory: SourceCategory,
+  onProgress?: (pct: number) => void
+): Promise<StoredDocument> {
+  const fileType = detectFileType(file.name);
+  if (!fileType) {
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    throw new Error(
+      `Formato .${ext} non supportato. Carica PDF, LaTeX (.tex), Word (.docx), Markdown (.md), TXT o immagini.`
+    );
+  }
+
+  const id = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const createdAt = Date.now();
+
+  if (fileType === 'pdf') {
     onProgress?.(15);
     const buffer = await file.arrayBuffer();
     onProgress?.(35);
@@ -360,123 +669,89 @@ export async function inspectFileClient(
     const pdf = await loadingTask.promise;
     const totalPages = pdf.numPages;
     if (totalPages === 0) {
+      await loadingTask.destroy();
       throw new Error('Il file PDF non contiene pagine leggibili.');
     }
 
     onProgress?.(60);
-    let candidates: { title: string; page: number }[] = [];
-    try {
-      const outline = await pdf.getOutline();
-      if (outline && outline.length > 0) {
-        candidates = await flattenOutline(pdf, outline);
-      }
-    } catch {
-      candidates = [];
-    }
-
-    // Deduplica per pagina
-    const seen = new Set<number>();
-    let deduped = candidates
-      .sort((a, b) => a.page - b.page)
-      .filter((c) => {
-        if (c.page < 1 || c.page > totalPages || seen.has(c.page)) return false;
-        seen.add(c.page);
-        return true;
-      });
-
-    // Fallback: scansiona intestazioni se il PDF ha <= 120 pagine e non ha TOC
-    if (deduped.length < 2 && totalPages > 1 && totalPages <= 120) {
-      const hits: { title: string; page: number }[] = [];
-      for (let p = 1; p <= totalPages; p++) {
-        const page = await pdf.getPage(p);
-        const tc = await page.getTextContent();
-        const textLines = tc.items
-          .map((it) => ('str' in it ? it.str : ''))
-          .join(' ')
-          .split(/\s{2,}|\n/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .slice(0, 6);
-
-        for (const ln of textLines) {
-          if (ln.length <= 95 && CHAPTER_HEADING_RE.test(ln)) {
-            hits.push({ title: ln.slice(0, 90), page: p });
-            break;
-          }
-        }
-        if (p % 10 === 0) {
-          onProgress?.(60 + Math.round((p / totalPages) * 35));
-        }
-      }
-      if (hits.length >= 2) deduped = hits;
-    }
-
-    const sections: DocumentSection[] = [];
-    if (deduped.length >= 2) {
-      if (deduped[0].page > 1) {
-        sections.push({
-          id: 'sec_0',
-          title: 'Introduzione / Indice iniziale',
-          startPage: 1,
-          endPage: deduped[0].page - 1,
-        });
-      }
-      for (let i = 0; i < deduped.length; i++) {
-        const startP = deduped[i].page;
-        const endP = i + 1 < deduped.length ? Math.max(startP, deduped[i + 1].page - 1) : totalPages;
-        sections.push({
-          id: `sec_${i + 1}`,
-          title: deduped[i].title,
-          startPage: startP,
-          endPage: endP,
-        });
-      }
-    } else if (totalPages > PDF_CHUNK_PAGES) {
-      let chunkIdx = 1;
-      for (let startP = 1; startP <= totalPages; startP += PDF_CHUNK_PAGES) {
-        const endP = Math.min(totalPages, startP + PDF_CHUNK_PAGES - 1);
-        sections.push({
-          id: `sec_${chunkIdx}`,
-          title: `Blocco ${chunkIdx} (Pagine ${startP}–${endP})`,
-          startPage: startP,
-          endPage: endP,
-        });
-        chunkIdx++;
-      }
-    } else {
-      sections.push({
-        id: 'sec_1',
-        title: `Documento completo (Pagine 1–${totalPages})`,
-        startPage: 1,
-        endPage: totalPages,
-      });
-    }
-
+    const sections = await buildPdfSections(pdf, totalPages, sourceCategory, onProgress);
     await loadingTask.destroy();
     onProgress?.(100);
 
     return {
-      filename: file.name,
+      id,
+      examId,
+      name: file.name,
       fileType: 'pdf',
+      sourceCategory,
+      sizeBytes: file.size,
       totalPages,
       sections,
+      blob: file,
+      createdAt,
     };
   }
 
-  // .tex, .md, .txt
-  onProgress?.(40);
-  const rawText = await file.text();
-  if (!rawText.trim()) {
+  if (fileType === 'image') {
+    onProgress?.(35);
+    const previewDataUrl = await compressImageForVision(file, 1400, 0.78);
+    onProgress?.(100);
+    return {
+      id,
+      examId,
+      name: file.name,
+      fileType: 'image',
+      sourceCategory,
+      sizeBytes: file.size,
+      totalPages: 1,
+      sections: [
+        {
+          id: 'sec_1',
+          title: 'Pagina 1',
+          startPage: 1,
+          endPage: 1,
+        },
+      ],
+      blob: file,
+      previewDataUrl,
+      createdAt,
+    };
+  }
+
+  onProgress?.(35);
+  let cleanedText = '';
+
+  if (fileType === 'docx') {
+    const arrayBuffer = await file.arrayBuffer();
+    const res = await mammoth.extractRawText({ arrayBuffer });
+    cleanedText = cleanPlainText(res.value);
+  } else {
+    const raw = await file.text();
+    if (fileType === 'tex') {
+      cleanedText = cleanLatexText(raw);
+    } else if (fileType === 'md') {
+      cleanedText = cleanMarkdownText(raw);
+    } else {
+      cleanedText = cleanPlainText(raw);
+    }
+  }
+
+  if (!cleanedText) {
     throw new Error('Il file caricato è vuoto o non contiene testo leggibile.');
   }
 
-  const rawSections = splitTextSections(rawText, ext);
-  const totalPages = Math.max(1, Math.ceil(rawText.length / CHARS_PER_PAGE));
+  onProgress?.(75);
+  const rawSections = splitTextSections(cleanedText, fileType);
+  const totalPages = Math.max(1, Math.ceil(cleanedText.length / CHARS_PER_PAGE));
   onProgress?.(100);
 
   return {
-    filename: file.name,
-    fileType: ext,
+    id,
+    examId,
+    name: file.name,
+    fileType,
+    sourceCategory,
+    sizeBytes: file.size,
     totalPages,
     sections: rawSections.map((s) => ({
       id: s.id,
@@ -485,32 +760,75 @@ export async function inspectFileClient(
       endPage: s.endPage,
       charCount: s.charCount,
     })),
+    rawText: cleanedText,
+    createdAt,
   };
 }
 
-export async function extractSelectedContentClient(
-  file: File,
-  opts: { startPage?: number; endPage?: number; sectionId?: string }
-): Promise<{ text: string; pageCount: number; pageRange: string }> {
-  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+export function getDocumentSectionText(doc: StoredDocument, sectionId: string): string {
+  if (!doc.rawText) return '';
+  const slices = splitTextSections(doc.rawText, doc.fileType);
+  const match = slices.find((s) => s.id === sectionId);
+  if (!match) return '';
+  return doc.rawText.slice(match._startChar, match._endChar).trim();
+}
 
-  if (ext === 'pdf') {
-    const buffer = await file.arrayBuffer();
-    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-    const pdf = await loadingTask.promise;
+function formatPageRange(pages: number[]): string {
+  if (pages.length === 0) return '';
+  if (pages.length === 1) return `p. ${pages[0]}`;
+  let contiguous = true;
+  for (let i = 1; i < pages.length; i++) {
+    if (pages[i] !== pages[i - 1] + 1) {
+      contiguous = false;
+      break;
+    }
+  }
+  if (contiguous) {
+    return `pp. ${pages[0]}–${pages[pages.length - 1]}`;
+  }
+  const preview = pages.slice(0, 4).join(', ');
+  return `${pages.length} pag. (${preview}${pages.length > 4 ? '…' : ''})`;
+}
+
+export async function extractDocumentSelectionText(
+  doc: StoredDocument,
+  opts: { pages?: number[]; sectionIds?: string[] }
+): Promise<{ text: string; pageCount: number; pageRange: string }> {
+  if (doc.fileType === 'pdf') {
+    if (!doc.blob) {
+      throw new Error('Contenuto del PDF non disponibile.');
+    }
+
+    const pdf = await getCachedPdfDocument(doc.blob);
     const totalPages = pdf.numPages;
 
-    const sPage = Math.max(1, opts.startPage ?? 1);
-    const ePage = Math.min(totalPages, opts.endPage ?? totalPages);
-    if (sPage > ePage) {
-      await loadingTask.destroy();
-      throw new Error(
-        `Intervallo pagine non valido (${sPage}–${ePage}). La pagina iniziale deve essere minore o uguale a quella finale.`
-      );
+    const pageSet = new Set<number>();
+    if (opts.pages && opts.pages.length > 0) {
+      for (const p of opts.pages) {
+        if (p >= 1 && p <= totalPages) pageSet.add(p);
+      }
+    } else if (opts.sectionIds && opts.sectionIds.length > 0) {
+      for (const secId of opts.sectionIds) {
+        const sec = doc.sections.find((s) => s.id === secId);
+        if (sec) {
+          for (let p = Math.max(1, sec.startPage); p <= Math.min(totalPages, sec.endPage); p++) {
+            pageSet.add(p);
+          }
+        }
+      }
+    } else {
+      for (let p = 1; p <= totalPages; p++) {
+        pageSet.add(p);
+      }
+    }
+
+    const targetPages = Array.from(pageSet).sort((a, b) => a - b);
+    if (targetPages.length === 0) {
+      throw new Error('Seleziona almeno una pagina da studiare.');
     }
 
     const pagesText: string[] = [];
-    for (let p = sPage; p <= ePage; p++) {
+    for (const p of targetPages) {
       const page = await pdf.getPage(p);
       const tc = await page.getTextContent();
       let pageStr = '';
@@ -523,52 +841,96 @@ export async function extractSelectedContentClient(
       if (trimmed) pagesText.push(trimmed);
     }
 
-    await loadingTask.destroy();
     const fullText = pagesText.join('\n\n').trim();
     if (!fullText) {
       throw new Error(
-        `Nessun testo estraibile nelle pagine ${sPage}–${ePage}. Il PDF potrebbe essere composto da sole immagini scansionate.`
+        `Nessun testo selezionabile trovato nelle pagine indicate (${formatPageRange(targetPages)}). Se il documento è una scansione o contiene appunti scritti a mano, seleziona "Appunti manoscritti".`
       );
     }
 
     return {
       text: fullText,
-      pageCount: ePage - sPage + 1,
-      pageRange: `pp. ${sPage}–${ePage}`,
+      pageCount: targetPages.length,
+      pageRange: formatPageRange(targetPages),
     };
   }
 
-  const rawText = await file.text();
-  if (!rawText.trim()) {
-    throw new Error('Il file caricato è vuoto.');
+  if (doc.fileType === 'image') {
+    throw new Error('Le immagini richiedono il riconoscimento visivo degli appunti.');
   }
 
-  let selectedRaw = rawText;
+  const fullRaw = doc.rawText ?? '';
+  if (!fullRaw.trim()) {
+    throw new Error('Il documento selezionato non contiene testo leggibile.');
+  }
+
+  let selectedText = fullRaw;
   let pageRange = '';
-  if (opts.sectionId) {
-    const rawSections = splitTextSections(rawText, ext);
-    const matched = rawSections.find((s) => s.id === opts.sectionId);
-    if (matched) {
-      selectedRaw = rawText.slice(matched._startChar, matched._endChar);
-      pageRange = `~pp. ${matched.startPage}–${matched.endPage}`;
+  let pageCount = Math.max(1, Math.ceil(fullRaw.length / CHARS_PER_PAGE));
+
+  if (opts.sectionIds && opts.sectionIds.length > 0) {
+    const slices = splitTextSections(fullRaw, doc.fileType);
+    const matched = slices.filter((s) => opts.sectionIds?.includes(s.id));
+    if (matched.length > 0) {
+      selectedText = matched
+        .map((m) => fullRaw.slice(m._startChar, m._endChar).trim())
+        .filter(Boolean)
+        .join('\n\n');
+      const minP = Math.min(...matched.map((m) => m.startPage));
+      const maxP = Math.max(...matched.map((m) => m.endPage));
+      pageRange = `~pp. ${minP}–${maxP}`;
+      pageCount = Math.max(1, Math.ceil(selectedText.length / CHARS_PER_PAGE));
     }
   }
 
-  const cleaned =
-    ext === 'tex'
-      ? cleanLatexText(selectedRaw)
-      : ext === 'md'
-      ? cleanMarkdownText(selectedRaw)
-      : selectedRaw.trim();
-
-  if (!cleaned) {
-    throw new Error('Dopo la pulizia del documento non è rimasto testo studiabile.');
+  if (!selectedText.trim()) {
+    throw new Error('Le sezioni selezionate non contengono testo studiabile.');
   }
 
-  const estPages = Math.max(1, Math.ceil(cleaned.length / CHARS_PER_PAGE));
   return {
-    text: cleaned,
-    pageCount: estPages,
-    pageRange: pageRange || `~${estPages} pag.`,
+    text: selectedText.trim(),
+    pageCount,
+    pageRange: pageRange || `~${pageCount} pag.`,
   };
+}
+
+// Retrocompatibilità con eventuali import esistenti
+export async function inspectFileClient(
+  file: File,
+  onProgress?: (pct: number) => void
+): Promise<InspectFileResult> {
+  const doc = await inspectFileToStoredDocument(file, 'temp', 'book', onProgress);
+  return {
+    filename: doc.name,
+    fileType: doc.fileType,
+    totalPages: doc.totalPages,
+    sections: doc.sections,
+  };
+}
+
+export async function extractSelectedContentClient(
+  file: File,
+  opts: { startPage?: number; endPage?: number; sectionId?: string }
+): Promise<{ text: string; pageCount: number; pageRange: string }> {
+  const doc = await inspectFileToStoredDocument(file, 'temp', 'book');
+  if (doc.fileType === 'pdf') {
+    const sPage = Math.max(1, opts.startPage ?? 1);
+    const ePage = Math.min(doc.totalPages, opts.endPage ?? doc.totalPages);
+    if (sPage > ePage) {
+      throw new Error(
+        `Intervallo pagine non valido (${sPage}–${ePage}). La pagina iniziale deve essere minore o uguale a quella finale.`
+      );
+    }
+    const pages: number[] = [];
+    for (let p = sPage; p <= ePage; p++) pages.push(p);
+    return extractDocumentSelectionText(doc, { pages });
+  }
+
+  if (TEXT_EXTENSIONS.includes(doc.fileType)) {
+    return extractDocumentSelectionText(doc, {
+      sectionIds: opts.sectionId ? [opts.sectionId] : undefined,
+    });
+  }
+
+  return extractDocumentSelectionText(doc, {});
 }

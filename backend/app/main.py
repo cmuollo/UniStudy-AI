@@ -13,6 +13,7 @@ from app.config import (
 )
 from app.services.gemini import (
     chat_with_tutor,
+    extract_handwritten_pages_vision,
     generate_guided_lesson,
     generate_practice_extras,
     generate_study_material,
@@ -53,6 +54,9 @@ class LessonRequest(BaseModel):
     chapterTitle: str
     content: str
     targetGrade: str = "28"
+    difficultyLevel: str = "intermedio"
+    lessonMode: str = "full"
+    studentName: Optional[str] = None
 
 
 class TutorHistoryItem(BaseModel):
@@ -67,12 +71,23 @@ class TutorRequest(BaseModel):
     message: str
     history: List[TutorHistoryItem] = []
     targetGrade: str = "28"
+    difficultyLevel: str = "intermedio"
+    lessonMode: str = "full"
+    studentName: Optional[str] = None
 
 
 class PracticeExtrasRequest(BaseModel):
     title: str
     content: str
     examName: Optional[str] = None
+    difficultyLevel: str = "intermedio"
+    lessonMode: str = "full"
+    studentName: Optional[str] = None
+
+
+class OcrPagesRequest(BaseModel):
+    images: List[str]
+    examName: str = "Esame Universitario"
 
 
 class PushSubscribeRequest(BaseModel):
@@ -159,6 +174,9 @@ async def ingest_endpoint(
     sectionId: Optional[str] = Form(None),
     pageCount: Optional[int] = Form(None),
     pageRange: Optional[str] = Form(None),
+    difficultyLevel: str = Form("intermedio"),
+    lessonMode: str = Form("full"),
+    studentName: Optional[str] = Form(None),
 ):
     """Estrae il contenuto selezionato e genera il pacchetto di studio completo in italiano."""
     try:
@@ -205,6 +223,9 @@ async def ingest_endpoint(
             title=title,
             text_content=content_for_ai,
             exam_name=examName,
+            difficultyLevel=difficultyLevel,
+            lessonMode=lessonMode,
+            studentName=studentName,
         )
 
         study_material["isTruncated"] = is_truncated
@@ -242,6 +263,9 @@ async def lesson_endpoint(request: LessonRequest):
             chapter_title=request.chapterTitle,
             text_content=content_for_ai,
             target_grade=request.targetGrade,
+            difficultyLevel=request.difficultyLevel,
+            lessonMode=request.lessonMode,
+            studentName=request.studentName,
         )
         return lesson
     except ValueError as ve:
@@ -268,6 +292,9 @@ async def tutor_endpoint(request: TutorRequest):
             message=request.message.strip(),
             history=[item.model_dump() for item in request.history],
             target_grade=request.targetGrade,
+            difficultyLevel=request.difficultyLevel,
+            lessonMode=request.lessonMode,
+            studentName=request.studentName,
         )
         return {"reply": reply}
     except ValueError as ve:
@@ -292,6 +319,9 @@ async def generate_practice_endpoint(request: PracticeExtrasRequest):
             title=request.title,
             text_content=content_for_ai,
             exam_name=request.examName,
+            difficultyLevel=request.difficultyLevel,
+            lessonMode=request.lessonMode,
+            studentName=request.studentName,
         )
         return extras
     except ValueError as ve:
@@ -301,6 +331,46 @@ async def generate_practice_endpoint(request: PracticeExtrasRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Generazione esercizi non riuscita: {exc}",
+        )
+
+
+@app.post("/api/ocr-pages")
+async def ocr_pages_endpoint(request: OcrPagesRequest):
+    """Trascrive fino a 5 immagini di appunti manoscritti in testo strutturato con formule KaTeX."""
+    max_pages = 5
+    max_total_bytes = int(3.5 * 1024 * 1024)
+
+    if not request.images:
+        raise HTTPException(
+            status_code=400,
+            detail="Carica almeno un'immagine di appunti da trascrivere.",
+        )
+    if len(request.images) > max_pages:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Puoi inviare al massimo {max_pages} pagine per richiesta OCR.",
+        )
+
+    total_payload_bytes = sum(len((img or "").encode("utf-8")) for img in request.images)
+    if total_payload_bytes >= max_total_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="La dimensione totale delle immagini supera il limite di 3.5 MB.",
+        )
+
+    try:
+        extracted_text = extract_handwritten_pages_vision(
+            images_data_urls=request.images,
+            exam_name=request.examName,
+        )
+        return {"text": extracted_text}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore OCR Vision: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Trascrizione OCR non riuscita: {exc}",
         )
 
 
