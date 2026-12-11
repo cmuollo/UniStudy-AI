@@ -353,7 +353,7 @@ export const ExamWizardView: React.FC = () => {
         totalPages,
         knowledgeLevel: globalDifficulty,
         deadlineDays,
-        color: 'emerald',
+        color: 'blue',
         createdAt: Date.now(),
       };
 
@@ -548,7 +548,7 @@ export const ExamWizardView: React.FC = () => {
             type="button"
             disabled={!examName}
             onClick={() => setStep(2)}
-            className="w-full py-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-md disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3.5 arcade-btn disabled:opacity-40 flex items-center justify-center gap-2 text-sm"
           >
             <span>Continua</span>
             <ArrowRight01Icon size={16} />
@@ -650,7 +650,7 @@ export const ExamWizardView: React.FC = () => {
           <button
             type="button"
             onClick={() => setStep(4)}
-            className="w-full py-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3.5 arcade-btn text-sm flex items-center justify-center gap-2"
           >
             <span>Conferma {targetGrade} e continua</span>
             <ArrowRight01Icon size={16} />
@@ -787,7 +787,7 @@ export const ExamWizardView: React.FC = () => {
             <button
               type="button"
               onClick={handleGoToStep5}
-              className="flex-[2] py-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              className="flex-[2] py-3.5 arcade-btn text-sm flex items-center justify-center gap-2"
             >
               <span>Genera bozza piano</span>
               <ArrowRight01Icon size={16} />
@@ -940,7 +940,7 @@ export const ExamWizardView: React.FC = () => {
             type="button"
             disabled={saving || draftUnits.length === 0}
             onClick={handleFinishWizard}
-            className="w-full py-4 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-4 arcade-btn disabled:opacity-40 flex items-center justify-center gap-2 text-sm"
           >
             <BookOpen01Icon size={17} />
             <span>{saving ? 'Creazione percorso...' : 'Crea Percorso di Studio'}</span>

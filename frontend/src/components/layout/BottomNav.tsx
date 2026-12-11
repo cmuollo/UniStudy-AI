@@ -33,7 +33,7 @@ export const BottomNav: React.FC = () => {
   ];
 
   return (
-    <nav className="safe-bottom-nav fixed bottom-0 left-0 right-0 z-50 max-w-md md:max-w-2xl mx-auto px-4 py-2 bg-background/95 backdrop-blur-lg border-t border-border/40 flex items-center justify-around shadow-lg select-none">
+    <nav className="safe-bottom-nav fixed bottom-0 left-0 right-0 z-50 max-w-md md:max-w-xl mx-auto px-3 py-2 mb-0 sm:mb-3 sm:rounded-3xl bg-card/95 backdrop-blur-xl border-t sm:border border-border flex items-center justify-around shadow-2xl select-none">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive =

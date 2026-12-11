@@ -376,7 +376,7 @@ export const ExamEditView: React.FC = () => {
           type="button"
           disabled={saving}
           onClick={handleSaveAndRegenerate}
-          className="w-full py-4 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className="w-full py-4 arcade-btn text-sm flex items-center justify-center gap-2 disabled:opacity-50"
         >
           <SparklesIcon size={16} />
           <Tick01Icon size={16} />

@@ -199,7 +199,8 @@ export const GradeDial: React.FC<GradeDialProps> = ({ value, onChange }) => {
             x={cx}
             y={cy - 4}
             textAnchor="middle"
-            className="fill-foreground font-heading font-black text-5xl"
+            className="fill-foreground font-heading font-bold text-5xl"
+            style={{ fontVariantNumeric: 'tabular-nums' }}
           >
             {value}
           </text>
@@ -207,7 +208,13 @@ export const GradeDial: React.FC<GradeDialProps> = ({ value, onChange }) => {
             x={cx}
             y={cy + 26}
             textAnchor="middle"
-            className="fill-primary font-bold text-sm uppercase tracking-wider"
+            className={`font-bold text-sm uppercase tracking-wider ${
+              value === '30L' || Number(value) >= 28
+                ? 'fill-emerald-500'
+                : Number(value) >= 24
+                ? 'fill-blue-500'
+                : 'fill-amber-500'
+            }`}
           >
             {getGradeLabel(value)}
           </text>

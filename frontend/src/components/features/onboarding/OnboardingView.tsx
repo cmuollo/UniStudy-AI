@@ -16,13 +16,13 @@ export const OnboardingView: React.FC = () => {
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-6 max-w-md mx-auto w-full font-sans select-none">
-      <div className="w-full p-7 rounded-3xl bg-card border border-border/60 shadow-xl space-y-6">
-        <div className="w-12 h-12 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
+      <div className="w-full p-7 arcade-card space-y-6">
+        <div className="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/25 text-primary flex items-center justify-center">
           <SparklesIcon size={24} />
         </div>
 
         <div className="space-y-2">
-          <h1 className="font-heading font-extrabold text-3xl tracking-tight text-foreground">
+          <h1 className="font-heading font-bold text-3xl tracking-tight text-foreground">
             Come ti chiami?
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
@@ -49,7 +49,7 @@ export const OnboardingView: React.FC = () => {
           <button
             type="submit"
             disabled={!name.trim()}
-            className="w-full py-3.5 px-5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-md hover:opacity-95 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3.5 px-5 arcade-btn text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             <span>Continua</span>
             <ArrowRight01Icon size={16} />

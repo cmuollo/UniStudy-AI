@@ -15,12 +15,12 @@ import {
 } from '@/components/ui/icons';
 
 const EXAM_GRADIENTS: Record<ExamColor, string> = {
+  blue: 'from-blue-600 to-blue-800 dark:from-blue-700 dark:to-slate-900',
   emerald: 'from-emerald-600 to-teal-700 dark:from-emerald-800 dark:to-teal-900',
   teal: 'from-teal-600 to-cyan-700 dark:from-teal-800 dark:to-cyan-900',
-  indigo: 'from-blue-600 to-sky-700 dark:from-blue-800 dark:to-sky-900',
   amber: 'from-amber-600 to-orange-700 dark:from-amber-800 dark:to-orange-900',
   rose: 'from-rose-600 to-orange-700 dark:from-rose-800 dark:to-orange-900',
-  violet: 'from-sky-600 to-blue-700 dark:from-sky-800 dark:to-blue-900',
+  cyan: 'from-sky-600 to-blue-700 dark:from-sky-800 dark:to-blue-900',
 };
 
 function daysUntil(dateStr: string | null): number | null {
@@ -141,8 +141,8 @@ export const HomeView: React.FC = () => {
   const writtenDays = activeExam ? daysUntil(activeExam.writtenDate) : null;
   const oralDays = activeExam ? daysUntil(activeExam.oralDate) : null;
   const gradientClass = activeExam
-    ? EXAM_GRADIENTS[activeExam.color] || EXAM_GRADIENTS.emerald
-    : EXAM_GRADIENTS.emerald;
+    ? EXAM_GRADIENTS[activeExam.color] || EXAM_GRADIENTS.blue
+    : EXAM_GRADIENTS.blue;
 
   return (
     <div className="flex-1 p-4 relative font-sans max-w-3xl mx-auto w-full">

@@ -30,7 +30,7 @@ const SAMPLE_MD_BUFFER = Buffer.from(
   'utf-8'
 );
 
-async function assertCleanLayout(page: Page, label: string, vpName: string, themeName = 'default') {
+async function assertCleanLayout(page: Page, label: string, vpName: string, themeName = 'dark') {
   await page.waitForTimeout(150);
   const overflow = await page.evaluate(() => {
     return document.documentElement.scrollWidth - window.innerWidth;
@@ -164,13 +164,17 @@ for (const vp of VIEWPORTS) {
     await assertKatexRenderedCleanly(page, 'unit-hub-summary');
     await assertCleanLayout(page, '07-unit-hub', vp.name);
 
-    // 4a. Gate KaTeX — Lezione Guidata
+    // 4a. Gate KaTeX — Lezione Guidata (Dark + Light)
     await page.getByRole('button', { name: /Lezione Guidata/i }).click();
     const genLessonBtn = page.getByRole('button', { name: /Genera Lezione Guidata/i });
     await genLessonBtn.click();
     await expect(page.getByText('Esempio Svolto / Dimostrazione Passo-Passo')).toBeVisible();
-    await assertKatexRenderedCleanly(page, 'lesson');
-    await assertCleanLayout(page, '08-lesson-katex', vp.name);
+    await assertKatexRenderedCleanly(page, 'lesson-dark');
+    await assertCleanLayout(page, '08-lesson-katex', vp.name, 'dark');
+    await page.getByRole('button', { name: 'Cambia tema chiaro/scuro' }).click();
+    await assertKatexRenderedCleanly(page, 'lesson-light');
+    await assertCleanLayout(page, '08-lesson-katex', vp.name, 'light');
+    await page.getByRole('button', { name: 'Cambia tema chiaro/scuro' }).click();
     await page.getByRole('button', { name: 'Torna indietro' }).click();
 
     // 4b. Gate KaTeX + Errore tracciato — Quiz Scelta Multipla
@@ -215,16 +219,23 @@ for (const vp of VIEWPORTS) {
     // Segna completata la prima unità e controlla aggiornamento percentuale
     await page.getByTitle('Segna completato').first().click();
     await expect(page.getByText(/1 su \d+ unità completat/i)).toBeVisible();
+    await assertCleanLayout(page, '06b-level-map-completed', vp.name, 'dark');
+
+    // Passa a Light Mode e cattura Level Map & Progressi in tema chiaro
+    await page.getByRole('button', { name: 'Cambia tema chiaro/scuro' }).click();
+    await assertCleanLayout(page, '06b-level-map-completed', vp.name, 'light');
 
     // Apri Tab Progressi dell'esame e verifica errori tracciati (> 0)
     await page.getByRole('button', { name: 'Progressi' }).first().click();
     await expect(page.getByText('Errori tracciati')).toBeVisible();
-    await assertCleanLayout(page, '10-exam-progress', vp.name);
+    await assertCleanLayout(page, '10-exam-progress', vp.name, 'light');
+    await page.getByRole('button', { name: 'Cambia tema chiaro/scuro' }).click();
+    await assertCleanLayout(page, '10-exam-progress', vp.name, 'dark');
 
     // Torna su Modifica Esame e salva preservando unità completata
     await page.getByRole('button', { name: 'Modifica' }).click();
     await expect(page.getByRole('button', { name: /Salva e Rigenera Piano/i })).toBeVisible();
-    await assertCleanLayout(page, '11-exam-edit', vp.name);
+    await assertCleanLayout(page, '11-exam-edit', vp.name, 'dark');
     await page.getByRole('button', { name: /Salva e Rigenera Piano/i }).click();
 
     await expect(page.getByText(/1 su \d+ unità completat/i)).toBeVisible();

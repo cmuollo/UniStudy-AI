@@ -356,7 +356,8 @@ export const ExamPathView: React.FC = () => {
               </div>
             ) : (
               <>
-                <div className="w-full flex flex-col items-center py-4 space-y-10 relative">
+          {/* Spazio extra inferiore per mantenere visibili tutti i nodi sopra la card Continua */}
+                <div className="w-full flex flex-col items-center py-4 pb-10 space-y-10 relative">
                   {examMaterials.map((unit, idx) => {
                     const isCompleted = !!unit.completed;
                     const isCurrent = activeNodeUnit?.id === unit.id;
@@ -365,10 +366,10 @@ export const ExamPathView: React.FC = () => {
                     const nextOffset = hasNext ? NODE_OFFSETS[(idx + 1) % NODE_OFFSETS.length] : 0;
 
                     const discBase = isCurrent
-                      ? 'bg-gradient-to-b from-blue-400 to-blue-600 border-blue-300/60 text-white shadow-[0_10px_28px_rgba(37,99,235,0.45)]'
+                      ? 'bg-gradient-to-b from-blue-400 to-blue-600 border-blue-300/80 text-white shadow-[0_8px_0_#1E40AF,0_14px_30px_rgba(37,99,235,0.45)]'
                       : isCompleted
-                      ? 'bg-gradient-to-b from-emerald-400 to-emerald-600 border-emerald-300/50 text-white shadow-[0_8px_20px_rgba(16,185,129,0.28)]'
-                      : 'bg-card border-border/80 text-muted-foreground hover:text-foreground hover:border-blue-500/40 shadow-[0_8px_0_rgba(15,23,42,0.45)]';
+                      ? 'bg-gradient-to-b from-emerald-400 to-emerald-600 border-emerald-300/70 text-white shadow-[0_6px_0_#047857,0_10px_22px_rgba(16,185,129,0.28)]'
+                      : 'bg-card border-border text-muted-foreground hover:text-foreground hover:border-blue-500/50 shadow-[0_6px_0_rgba(15,23,42,0.55)]';
 
                     return (
                       <div
@@ -497,7 +498,7 @@ export const ExamPathView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleOpenUnit(activeNodeUnit)}
-                        className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
+                        className="w-full py-3.5 rounded-2xl arcade-btn text-sm flex items-center justify-center gap-2"
                       >
                         <span>Continua</span>
                         <ArrowRight01Icon size={16} />

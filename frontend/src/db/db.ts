@@ -150,7 +150,7 @@ export async function getDB(): Promise<IDBPDatabase<UniStudyDB>> {
         oralDate: futureDateISO(28),
         targetGrade: '28',
         totalPages: 120,
-        color: 'emerald',
+        color: 'blue',
         createdAt: Date.now(),
       };
       const tx = db.transaction(['exams', 'materials'], 'readwrite');
@@ -815,7 +815,7 @@ export async function importAllDataJSON(jsonStr: string): Promise<void> {
             oralDate: null,
             targetGrade: '28',
             totalPages: 120,
-            color: 'emerald',
+            color: 'blue',
             createdAt: Date.now(),
           },
         ];

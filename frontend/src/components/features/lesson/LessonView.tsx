@@ -114,7 +114,7 @@ export const LessonView: React.FC = () => {
 
         <button
           onClick={handleGenerateLesson}
-          className="px-6 py-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+          className="px-6 py-3.5 arcade-btn text-sm hover:scale-[1.02] flex items-center gap-2"
         >
           <SparklesIcon size={16} />
           Genera Lezione Guidata

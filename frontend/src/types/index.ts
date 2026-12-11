@@ -1,4 +1,4 @@
-export type ExamColor = 'emerald' | 'teal' | 'indigo' | 'amber' | 'rose' | 'violet';
+export type ExamColor = 'blue' | 'emerald' | 'teal' | 'amber' | 'rose' | 'cyan';
 
 export type SourceCategory = 'book' | 'slides' | 'handwritten';
 export type DifficultyLevel = 'base' | 'intermedio' | 'avanzato';

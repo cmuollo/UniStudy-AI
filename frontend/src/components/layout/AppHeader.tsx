@@ -35,8 +35,11 @@ export const AppHeader: React.FC = () => {
         return 'Modifica Esame';
       case 'home':
         return (
-          <span className="font-heading font-extrabold text-2xl tracking-tight bg-gradient-to-r from-blue-500 to-emerald-500 bg-clip-text text-transparent">
-            UniStudy
+          <span className="font-heading font-extrabold text-xl tracking-tight flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shadow-[0_0_10px_#3B82F6]" />
+            <span className="bg-gradient-to-r from-blue-600 to-blue-400 dark:from-white dark:to-blue-400 bg-clip-text text-transparent">
+              UniStudy
+            </span>
           </span>
         );
       case 'planner':
@@ -73,7 +76,7 @@ export const AppHeader: React.FC = () => {
   };
 
   return (
-    <header className="safe-header sticky top-0 z-50 flex items-center justify-between w-full px-4 py-3 bg-background/85 backdrop-blur-md border-b border-border/40 select-none">
+    <header className="safe-header sticky top-0 z-50 flex items-center justify-between w-full px-4 py-3 bg-background/90 backdrop-blur-md border-b border-border select-none">
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {isInnerScreen && (
           <button
@@ -85,7 +88,7 @@ export const AppHeader: React.FC = () => {
           </button>
         )}
 
-        <h1 className="font-heading font-bold text-lg text-foreground truncate max-w-[230px] md:max-w-[380px]">
+        <h1 className="font-heading font-bold text-base sm:text-lg tracking-tight text-foreground truncate max-w-[230px] md:max-w-[420px]">
           {getTitle()}
         </h1>
       </div>
