@@ -179,9 +179,48 @@ export const MOCK_LESSON_RESPONSE = {
   examTips: [
     'All’orale parti sempre scrivendo $y = X\\beta + \\varepsilon$ e dichiarando le ipotesi su $E[\\varepsilon \\mid X]$.',
   ],
+  flashcards: [
+    {
+      id: 'fc_les_1',
+      front: 'Qual è l’equazione normale dei minimi quadrati per $\\hat{\\beta}$?',
+      back: 'Vale $X^T X \\hat{\\beta} = X^T y$, da cui $\\hat{\\beta} = (X^T X)^{-1} X^T y$.',
+      concept_id: 'c_ols',
+      difficulty: null,
+    },
+    {
+      id: 'fc_les_2',
+      front: 'Perché la matrice di proiezione $H = X(X^T X)^{-1} X^T$ è idempotente?',
+      back: 'Perché $H^2 = X(X^T X)^{-1}(X^T X)(X^T X)^{-1} X^T = H$.',
+      concept_id: 'c_ols',
+      difficulty: null,
+    },
+    {
+      id: 'fc_les_3',
+      front: 'Qual è la complessità asintotica di MergeSort per il Teorema Master?',
+      back: 'Con $T(n) = 2T(n/2) + \\Theta(n)$ si ricava $\\mathcal{O}(n \\log n)$.',
+      concept_id: 'c_comp',
+      difficulty: null,
+    },
+  ],
 };
 
 export async function setupMockApi(page: Page) {
+  const syncStore = new Map<string, { updatedAt: number; state: unknown }>();
+  syncStore.set('UNI-REMOTE-77', {
+    updatedAt: Date.now() - 5000,
+    state: {
+      version: 2,
+      studentName: 'Marco',
+      activeExamId: null,
+      exams: [],
+      materials: [],
+      cardStates: [],
+      quizHistory: [],
+      chatMessages: [],
+      stats: { streak: 2, lastStudied: null, totalCardsReviewed: 5, totalQuizzesTaken: 1, bossSessionsCompleted: 0 },
+    },
+  });
+
   await page.route('**/api/**', async (route) => {
     const url = route.request().url();
     if (url.includes('/api/ingest')) {
@@ -196,6 +235,37 @@ export async function setupMockApi(page: Page) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify(MOCK_LESSON_RESPONSE),
+      });
+    }
+    if (url.includes('/api/generate-flashcards')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          flashcards: [
+            {
+              id: 'fc_extra_1',
+              front: 'Quando lo stimatore OLS è BLUE secondo Gauss-Markov?',
+              back: 'Quando $E[\\varepsilon \\mid X] = 0$ e $\\operatorname{Var}(\\varepsilon \\mid X) = \\sigma^2 I$.',
+              concept_id: 'c_ols',
+            },
+            {
+              id: 'fc_extra_2',
+              front: 'Qual è l’altezza massima di un albero Red-Black con $n$ nodi?',
+              back: 'Vale $h \\le 2 \\log_2(n + 1)$, quindi $\\mathcal{O}(\\log n)$.',
+              concept_id: 'c_comp',
+            },
+          ],
+        }),
+      });
+    }
+    if (url.includes('/api/infer-topic-title')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          titles: [{ id: 'hw_1', title: 'Stimatore OLS e Proiezione Ortogonale' }],
+        }),
       });
     }
     if (url.includes('/api/generate-practice')) {
@@ -225,6 +295,35 @@ export async function setupMockApi(page: Page) {
         body: JSON.stringify({
           text: 'Appunti manoscritti: $\\hat{\\beta} = (X^T X)^{-1} X^T y$ e $\\mathcal{O}(n \\log n)$.',
         }),
+      });
+    }
+    if (url.includes('/api/sync/push')) {
+      const payload = route.request().postDataJSON() as {
+        pin: string;
+        updatedAt: number;
+        state: unknown;
+      };
+      syncStore.set(payload.pin.toUpperCase(), {
+        updatedAt: payload.updatedAt,
+        state: payload.state,
+      });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, pin: payload.pin.toUpperCase(), updatedAt: payload.updatedAt }),
+      });
+    }
+    if (url.includes('/api/sync/pull/')) {
+      const pin = decodeURIComponent(url.split('/api/sync/pull/')[1] || '').toUpperCase();
+      const entry = syncStore.get(pin);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          entry
+            ? { found: true, pin, updatedAt: entry.updatedAt, state: entry.state }
+            : { found: false, pin, updatedAt: 0, state: null }
+        ),
       });
     }
     if (url.includes('/api/push/vapid-public-key')) {

@@ -490,7 +490,7 @@ export const SettingsView: React.FC = () => {
             <div className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
               <CleanIcon size={16} />
             </div>
-            <span>Cancella tutti i dati locali e ripristina demo</span>
+            <span>Cancella tutti i dati locali</span>
           </div>
           <ArrowLeft01Icon size={14} className="rotate-180 text-rose-500/80" />
         </button>
