@@ -56,19 +56,64 @@ export function getLastSuccessfulSyncAt(): number {
   return Number.isFinite(raw) ? raw : 0;
 }
 
+const MAX_SYNC_PAYLOAD_BYTES = 950 * 1024; // < 1 MB limite sicuro per Vercel Hobby
+
+function stripHeavyFields(obj: unknown): unknown {
+  if (Array.isArray(obj)) {
+    return obj.map((item) => stripHeavyFields(item));
+  }
+  if (obj && typeof obj === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+      if (k === 'blob' || k === 'previewDataUrl' || k === 'documents' || k === 'sourceText' || k === 'rawText') {
+        continue;
+      }
+      out[k] = stripHeavyFields(v);
+    }
+    return out;
+  }
+  return obj;
+}
+
+export function buildCompactSyncState(rawState: SyncSnapshotPayload): SyncSnapshotPayload {
+  const cleaned = stripHeavyFields(rawState) as SyncSnapshotPayload;
+  const copy: SyncSnapshotPayload = {
+    ...cleaned,
+    chatMessages: Array.isArray(cleaned.chatMessages) ? [...cleaned.chatMessages] : [],
+  };
+
+  const encoder = new TextEncoder();
+  while (
+    copy.chatMessages.length > 0 &&
+    encoder.encode(JSON.stringify(copy)).length > MAX_SYNC_PAYLOAD_BYTES
+  ) {
+    copy.chatMessages.shift();
+  }
+
+  return copy;
+}
+
 export async function pushSyncToServer(
   pin: string,
   state: SyncSnapshotPayload,
   updatedAt: number
 ): Promise<boolean> {
   try {
+    const compactState = buildCompactSyncState(state);
+    const bodyStr = JSON.stringify({ pin, state: compactState, updatedAt });
+    if (new TextEncoder().encode(bodyStr).length > MAX_SYNC_PAYLOAD_BYTES) {
+      return false;
+    }
+
     const resp = await fetch(`${API_BASE}/sync/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin, state, updatedAt }),
+      body: bodyStr,
     });
     if (!resp.ok) return false;
-    setLocalSyncUpdatedAt(updatedAt);
+    if (updatedAt >= getLocalSyncUpdatedAt()) {
+      setLocalSyncUpdatedAt(updatedAt);
+    }
     localStorage.setItem(SYNC_LINKED_FLAG_KEY, String(Date.now()));
     return true;
   } catch {

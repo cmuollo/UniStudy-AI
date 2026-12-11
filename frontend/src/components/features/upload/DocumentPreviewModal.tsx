@@ -183,10 +183,31 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   const [titleEdited, setTitleEdited] = useState(false);
 
   const [thumbCache, setThumbCache] = useState<Record<number, string>>({});
+  const THUMBS_PER_PAGE = 24;
+  const [thumbWindowStart, setThumbWindowStart] = useState<number>(() => {
+    const firstUseful = doc.sections.find((s) => !s.excludedByDefault) || doc.sections[0];
+    const startP = firstUseful?.startPage ?? 1;
+    return Math.floor((startP - 1) / THUMBS_PER_PAGE) * THUMBS_PER_PAGE + 1;
+  });
 
   const handleCachedThumb = useMemo(
     () => (pageNum: number, dataUrl: string) => {
-      setThumbCache((prev) => (prev[pageNum] ? prev : { ...prev, [pageNum]: dataUrl }));
+      setThumbCache((prev) => {
+        if (prev[pageNum]) return prev;
+        const keys = Object.keys(prev);
+        if (keys.length < 36) {
+          return { ...prev, [pageNum]: dataUrl };
+        }
+        // Evict oldest cached thumbnails to protect iOS Safari memory
+        const trimmed: Record<number, string> = {};
+        const keepKeys = keys.slice(keys.length - 35);
+        for (const k of keepKeys) {
+          const numK = Number(k);
+          trimmed[numK] = prev[numK];
+        }
+        trimmed[pageNum] = dataUrl;
+        return trimmed;
+      });
     },
     []
   );
@@ -221,6 +242,9 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     if (!allIn && !titleEdited) {
       setTitle(sec.title);
     }
+    setThumbWindowStart(
+      Math.floor((Math.max(1, sec.startPage) - 1) / THUMBS_PER_PAGE) * THUMBS_PER_PAGE + 1
+    );
   };
 
   const selectAllPdfPages = () => {
@@ -488,18 +512,52 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 </div>
               )}
 
+              {doc.totalPages > THUMBS_PER_PAGE && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-muted/60 border border-border text-xs">
+                  <button
+                    type="button"
+                    disabled={thumbWindowStart <= 1}
+                    onClick={() =>
+                      setThumbWindowStart((prev) => Math.max(1, prev - THUMBS_PER_PAGE))
+                    }
+                    className="px-2.5 py-1 rounded-xl bg-card border border-border font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    Precedenti
+                  </button>
+                  <span className="font-bold text-muted-foreground">
+                    Anteprima pp. {thumbWindowStart}–
+                    {Math.min(doc.totalPages, thumbWindowStart + THUMBS_PER_PAGE - 1)} di{' '}
+                    {doc.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={thumbWindowStart + THUMBS_PER_PAGE > doc.totalPages}
+                    onClick={() =>
+                      setThumbWindowStart((prev) =>
+                        Math.min(doc.totalPages, prev + THUMBS_PER_PAGE)
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-xl bg-card border border-border font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    Successive
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
-                {allPdfPagesArray.map((pageNum) => (
-                  <PdfPageThumb
-                    key={pageNum}
-                    blob={doc.blob!}
-                    pageNum={pageNum}
-                    selected={selectedPageSet.has(pageNum)}
-                    cachedSrc={thumbCache[pageNum]}
-                    onCached={handleCachedThumb}
-                    onToggle={togglePage}
-                  />
-                ))}
+                {allPdfPagesArray
+                  .slice(thumbWindowStart - 1, thumbWindowStart - 1 + THUMBS_PER_PAGE)
+                  .map((pageNum) => (
+                    <PdfPageThumb
+                      key={pageNum}
+                      blob={doc.blob!}
+                      pageNum={pageNum}
+                      selected={selectedPageSet.has(pageNum)}
+                      cachedSrc={thumbCache[pageNum]}
+                      onCached={handleCachedThumb}
+                      onToggle={togglePage}
+                    />
+                  ))}
               </div>
             </div>
           )}

@@ -108,32 +108,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => getLastSuccessfulSyncAt());
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isApplyingSyncRef = useRef(false);
+  const pushInFlightRef = useRef(false);
+  const pushQueuedRef = useRef(false);
+  const localMutationSeqRef = useRef(0);
 
   const performSyncPush = async (pinOverride?: string): Promise<boolean> => {
+    if (pushInFlightRef.current) {
+      pushQueuedRef.current = true;
+      return true;
+    }
+    pushInFlightRef.current = true;
     try {
-      const pin = pinOverride || syncPin || getOrCreateSyncPin();
+      const pin = pinOverride || getOrCreateSyncPin();
       const snapshot = await exportSyncSnapshot();
       const hasContent =
         Boolean(snapshot.studentName) ||
         (Array.isArray(snapshot.exams) && snapshot.exams.length > 0);
       if (!hasContent) return false;
-      const now = Date.now();
-      const ok = await pushSyncToServer(pin, snapshot, now);
+      const pushTimestamp = Math.max(Date.now(), getLocalSyncUpdatedAt());
+      const ok = await pushSyncToServer(pin, snapshot, pushTimestamp);
       if (ok) {
-        setLastSyncedAt(getLastSuccessfulSyncAt() || now);
+        setLastSyncedAt(getLastSuccessfulSyncAt() || pushTimestamp);
       }
       return ok;
     } catch {
       return false;
+    } finally {
+      pushInFlightRef.current = false;
+      if (pushQueuedRef.current) {
+        pushQueuedRef.current = false;
+        void performSyncPush();
+      }
     }
   };
 
   const scheduleAutoSync = () => {
     if (isApplyingSyncRef.current) return;
+    localMutationSeqRef.current += 1;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
-      performSyncPush().catch(() => {});
-    }, 2500);
+      syncTimerRef.current = null;
+      void performSyncPush();
+    }, 1800);
   };
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -188,11 +204,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCurrentScreen('wizard');
       }
 
-      // Pull automatico silenzioso all'avvio se esiste uno stato remoto più recente
+      // Pull automatico silenzioso all'avvio se esiste uno stato remoto più recente e nessuna scrittura locale in corso
       const pin = getOrCreateSyncPin();
       setSyncPinState(pin);
+      const seqBeforePull = localMutationSeqRef.current;
       const remote = await pullSyncFromServer(pin);
-      if (remote?.found && remote.state && remote.updatedAt > getLocalSyncUpdatedAt()) {
+      if (
+        remote?.found &&
+        remote.state &&
+        localMutationSeqRef.current === seqBeforePull &&
+        remote.updatedAt > getLocalSyncUpdatedAt()
+      ) {
         isApplyingSyncRef.current = true;
         try {
           await applySyncSnapshot(remote.state);
@@ -218,9 +240,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
 
+    const flushPendingSync = () => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+        void performSyncPush();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushPendingSync();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', flushPendingSync);
+
     init().catch((err) => console.error('Errore inizializzazione dati locali', err));
     return () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', flushPendingSync);
     };
   }, []);
 

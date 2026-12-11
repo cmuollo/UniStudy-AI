@@ -15,6 +15,7 @@ import {
   addMaterial,
   deleteDocument,
   getExamDocuments,
+  getMaterials,
   getStudentName,
   saveDocument,
 } from '../../../db/db';
@@ -371,6 +372,10 @@ export const UploadView: React.FC = () => {
         studentName,
       });
 
+      const existingExamMaterials = (await getMaterials()).filter((m) => m.examId === examObj.id);
+      const nextUnitOrder =
+        existingExamMaterials.reduce((max, m) => Math.max(max, m.unitOrder ?? 0), 0) + 1;
+
       const enrichedMaterial: Material = {
         ...material,
         lessonMode: selection.lessonMode,
@@ -378,6 +383,8 @@ export const UploadView: React.FC = () => {
         documentIds: [doc.id],
         selectedPages: selection.pages,
         selectedSectionIds: selection.sectionIds,
+        unitOrder: nextUnitOrder,
+        errorsCount: 0,
       };
 
       await addMaterial(enrichedMaterial);
@@ -460,10 +467,16 @@ export const UploadView: React.FC = () => {
         studentName,
       });
 
+      const existingExamMaterials = (await getMaterials()).filter((m) => m.examId === examObj.id);
+      const nextUnitOrder =
+        existingExamMaterials.reduce((max, m) => Math.max(max, m.unitOrder ?? 0), 0) + 1;
+
       const enrichedMaterial: Material = {
         ...material,
         lessonMode: textLessonMode,
         difficultyLevel: examObj.knowledgeLevel ?? material.difficultyLevel,
+        unitOrder: nextUnitOrder,
+        errorsCount: 0,
       };
 
       await addMaterial(enrichedMaterial);

@@ -457,16 +457,25 @@ async function flattenOutline(
   return results;
 }
 
+function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 async function extractPageRawText(pdf: pdfjsLib.PDFDocumentProxy, pageNum: number): Promise<string> {
   const page = await pdf.getPage(pageNum);
-  const tc = await page.getTextContent();
-  let pageStr = '';
-  for (const item of tc.items) {
-    if ('str' in item) {
-      pageStr += item.str + (item.hasEOL ? '\n' : ' ');
+  try {
+    const tc = await page.getTextContent();
+    let pageStr = '';
+    for (const item of tc.items) {
+      if ('str' in item) {
+        pageStr += item.str + (item.hasEOL ? '\n' : ' ');
+      }
     }
+    return pageStr.replace(/[ \t]+\n/g, '\n').trim();
+  } finally {
+    page.cleanup?.();
   }
-  return pageStr.replace(/[ \t]+\n/g, '\n').trim();
 }
 
 function normalizeSectionsToWindow(
@@ -788,15 +797,20 @@ async function renderPdfPageSampleForTitle(
   const viewport = page.getViewport({ scale });
 
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(viewport.width));
-  canvas.height = Math.max(1, Math.floor(viewport.height));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
+  try {
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvas, viewport }).promise;
-  return encodeCanvasWithLimit(canvas, 0.62, TITLE_SAMPLE_MAX_BYTES);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvas, viewport }).promise;
+    return encodeCanvasWithLimit(canvas, 0.62, TITLE_SAMPLE_MAX_BYTES);
+  } finally {
+    releaseCanvas(canvas);
+    page.cleanup?.();
+  }
 }
 
 export async function renderPdfPageThumbnail(
@@ -810,19 +824,24 @@ export async function renderPdfPageThumbnail(
   const viewport = page.getViewport({ scale });
 
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(viewport.width));
-  canvas.height = Math.max(1, Math.floor(viewport.height));
+  try {
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
 
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Impossibile inizializzare la grafica per l’anteprima.');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Impossibile inizializzare la grafica per l’anteprima.');
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({ canvas, viewport }).promise;
+    return canvas.toDataURL('image/jpeg', 0.75);
+  } finally {
+    releaseCanvas(canvas);
+    page.cleanup?.();
   }
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  await page.render({ canvas, viewport }).promise;
-  return canvas.toDataURL('image/jpeg', 0.75);
 }
 
 export async function renderPdfPageForVision(blob: Blob, pageNum: number): Promise<string> {
@@ -835,19 +854,24 @@ export async function renderPdfPageForVision(blob: Blob, pageNum: number): Promi
   const viewport = page.getViewport({ scale });
 
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(viewport.width));
-  canvas.height = Math.max(1, Math.floor(viewport.height));
+  try {
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
 
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Impossibile preparare la pagina per la lettura.');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Impossibile preparare la pagina per la lettura.');
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({ canvas, viewport }).promise;
+    return encodeCanvasForVision(canvas, 0.78);
+  } finally {
+    releaseCanvas(canvas);
+    page.cleanup?.();
   }
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  await page.render({ canvas, viewport }).promise;
-  return encodeCanvasForVision(canvas, 0.78);
 }
 
 export async function compressImageForVision(
@@ -856,6 +880,7 @@ export async function compressImageForVision(
   quality = 0.78
 ): Promise<string> {
   const objectUrl = URL.createObjectURL(blob);
+  const canvas = document.createElement('canvas');
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -868,7 +893,6 @@ export async function compressImageForVision(
     const width = Math.max(1, Math.round(img.width * ratio));
     const height = Math.max(1, Math.round(img.height * ratio));
 
-    const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
 
@@ -883,6 +907,7 @@ export async function compressImageForVision(
 
     return encodeCanvasForVision(canvas, quality);
   } finally {
+    releaseCanvas(canvas);
     URL.revokeObjectURL(objectUrl);
   }
 }

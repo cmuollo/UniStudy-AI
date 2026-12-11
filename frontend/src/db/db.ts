@@ -11,7 +11,21 @@ import {
   UserStats,
 } from '../types';
 import unisaCatalogData from '../data/unisaCatalog.json';
-import { SyncSnapshotPayload } from '../services/sync';
+import { SyncSnapshotPayload, setLocalSyncUpdatedAt } from '../services/sync';
+
+function touchLocalMutation() {
+  setLocalSyncUpdatedAt(Date.now());
+}
+
+function scopeMaterialItemId(
+  materialId: string,
+  rawId: string | undefined,
+  fallbackPrefix: string,
+  index: number
+): string {
+  const base = rawId && rawId.trim() ? rawId.trim() : `${fallbackPrefix}_${index + 1}`;
+  return base.startsWith(`${materialId}__`) ? base : `${materialId}__${base}`;
+}
 
 interface UniStudyDB extends DBSchema {
   exams: {
@@ -223,17 +237,23 @@ export function getStudentName(): string {
   return localStorage.getItem(STUDENT_NAME_KEY) ?? '';
 }
 
-export function setStudentName(name: string): void {
+export function setStudentName(name: string, skipSyncTimestamp = false): void {
   const trimmed = name.trim();
   if (trimmed) {
     localStorage.setItem(STUDENT_NAME_KEY, trimmed);
   } else {
     localStorage.removeItem(STUDENT_NAME_KEY);
   }
+  if (!skipSyncTimestamp) {
+    touchLocalMutation();
+  }
 }
 
-export function saveUserStats(stats: UserStats) {
+export function saveUserStats(stats: UserStats, skipSyncTimestamp = false) {
   localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+  if (!skipSyncTimestamp) {
+    touchLocalMutation();
+  }
 }
 
 export function recordStudySession(): UserStats {
@@ -272,6 +292,7 @@ export async function getExams(): Promise<Exam[]> {
 export async function saveExam(exam: Exam): Promise<void> {
   const db = await getDB();
   await db.put('exams', exam);
+  touchLocalMutation();
 }
 
 export async function deleteExam(examId: string): Promise<void> {
@@ -291,6 +312,7 @@ export async function deleteExam(examId: string): Promise<void> {
     await tx.objectStore('documents').delete(key);
   }
   await tx.done;
+  touchLocalMutation();
 }
 
 // ----------------------------------------------------
@@ -358,45 +380,37 @@ export async function addMaterial(material: Material): Promise<void> {
     material.createdAt = Date.now();
   }
 
+  // Isola gli ID di flashcard e domande orali per unità così più unità sullo stesso corso non collidono su card_state
+  material.flashcards = (material.flashcards || []).map((card, idx) => ({
+    ...card,
+    id: scopeMaterialItemId(material.id, card.id, 'fc', idx),
+  }));
+  material.oralQuestions = (material.oralQuestions || []).map((oq, idx) => ({
+    ...oq,
+    id: scopeMaterialItemId(material.id, oq.id, 'or', idx),
+  }));
+
   const tx = db.transaction(['materials', 'card_state'], 'readwrite');
   await tx.objectStore('materials').put(material);
 
-  for (const card of material.flashcards) {
-    await tx.objectStore('card_state').put({
-      card_id: card.id,
-      material_id: material.id,
-      itemType: 'flashcard',
-      difficulty: null,
-      nextReview: Date.now(),
-      reviewCount: 0,
-      intervalDays: 0,
-      easeFactor: 2.5,
-      repetitions: 0,
-    });
-  }
-  for (const oq of material.oralQuestions || []) {
-    await tx.objectStore('card_state').put({
-      card_id: oq.id,
-      material_id: material.id,
-      itemType: 'oral',
-      difficulty: null,
-      nextReview: Date.now(),
-      reviewCount: 0,
-      intervalDays: 0,
-      easeFactor: 2.5,
-      repetitions: 0,
-    });
-  }
-  await tx.done;
-}
-
-export async function updateMaterial(material: Material): Promise<void> {
-  const db = await getDB();
-  const tx = db.transaction(['materials', 'card_state'], 'readwrite');
-  await tx.objectStore('materials').put(material);
-
-  // Assicura stati SM-2 anche per eventuali nuove domande orali generate on-demand
   const stateStore = tx.objectStore('card_state');
+  const now = Date.now();
+  for (const card of material.flashcards) {
+    const existing = await stateStore.get(card.id);
+    if (!existing) {
+      await stateStore.put({
+        card_id: card.id,
+        material_id: material.id,
+        itemType: 'flashcard',
+        difficulty: null,
+        nextReview: now,
+        reviewCount: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        repetitions: 0,
+      });
+    }
+  }
   for (const oq of material.oralQuestions || []) {
     const existing = await stateStore.get(oq.id);
     if (!existing) {
@@ -405,7 +419,7 @@ export async function updateMaterial(material: Material): Promise<void> {
         material_id: material.id,
         itemType: 'oral',
         difficulty: null,
-        nextReview: Date.now(),
+        nextReview: now,
         reviewCount: 0,
         intervalDays: 0,
         easeFactor: 2.5,
@@ -414,6 +428,70 @@ export async function updateMaterial(material: Material): Promise<void> {
     }
   }
   await tx.done;
+  touchLocalMutation();
+}
+
+export async function updateMaterial(material: Material): Promise<void> {
+  const db = await getDB();
+  const tx = db.transaction(['materials', 'card_state'], 'readwrite');
+  const matStore = tx.objectStore('materials');
+  const prevMaterial = await matStore.get(material.id);
+
+  const prevCardIds = new Set((prevMaterial?.flashcards || []).map((c) => c.id));
+  const prevOralIds = new Set((prevMaterial?.oralQuestions || []).map((o) => o.id));
+
+  // Mantieni invariati gli ID già associati a questa unità; isola eventuali nuovi ID generati da Gemini (es. fc_1, or_1)
+  material.flashcards = (material.flashcards || []).map((card, idx) => ({
+    ...card,
+    id: prevCardIds.has(card.id)
+      ? card.id
+      : scopeMaterialItemId(material.id, card.id, 'fc', idx),
+  }));
+  material.oralQuestions = (material.oralQuestions || []).map((oq, idx) => ({
+    ...oq,
+    id: prevOralIds.has(oq.id)
+      ? oq.id
+      : scopeMaterialItemId(material.id, oq.id, 'or', idx),
+  }));
+
+  await matStore.put(material);
+
+  const stateStore = tx.objectStore('card_state');
+  const now = Date.now();
+  for (const card of material.flashcards) {
+    const existing = await stateStore.get(card.id);
+    if (!existing) {
+      await stateStore.put({
+        card_id: card.id,
+        material_id: material.id,
+        itemType: 'flashcard',
+        difficulty: null,
+        nextReview: now,
+        reviewCount: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        repetitions: 0,
+      });
+    }
+  }
+  for (const oq of material.oralQuestions || []) {
+    const existing = await stateStore.get(oq.id);
+    if (!existing) {
+      await stateStore.put({
+        card_id: oq.id,
+        material_id: material.id,
+        itemType: 'oral',
+        difficulty: null,
+        nextReview: now,
+        reviewCount: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        repetitions: 0,
+      });
+    }
+  }
+  await tx.done;
+  touchLocalMutation();
 }
 
 export async function deleteMaterial(id: string): Promise<void> {
@@ -667,6 +745,7 @@ export async function incrementMaterialErrors(materialId: string, delta = 1): Pr
     await store.put(mat);
   }
   await tx.done;
+  touchLocalMutation();
 }
 
 // Creazione / modifica manuale flashcard
@@ -676,19 +755,23 @@ export async function saveManualCard(materialId: string, card: Flashcard): Promi
 
   const material = await tx.objectStore('materials').get(materialId);
   if (material) {
-    const cardIndex = material.flashcards.findIndex((f) => f.id === card.id);
+    const scopedCardId = material.flashcards.some((f) => f.id === card.id)
+      ? card.id
+      : scopeMaterialItemId(materialId, card.id, 'fc_manual', material.flashcards.length);
+    const nextCard = { ...card, id: scopedCardId };
+    const cardIndex = material.flashcards.findIndex((f) => f.id === scopedCardId);
     if (cardIndex >= 0) {
-      material.flashcards[cardIndex] = card;
+      material.flashcards[cardIndex] = nextCard;
     } else {
-      material.flashcards.push(card);
+      material.flashcards.push(nextCard);
     }
     await tx.objectStore('materials').put(material);
 
     const stateStore = tx.objectStore('card_state');
-    const existingState = await stateStore.get(card.id);
+    const existingState = await stateStore.get(scopedCardId);
     if (!existingState) {
       await stateStore.put({
-        card_id: card.id,
+        card_id: scopedCardId,
         material_id: materialId,
         itemType: 'flashcard',
         difficulty: null,
@@ -701,6 +784,7 @@ export async function saveManualCard(materialId: string, card: Flashcard): Promi
     }
   }
   await tx.done;
+  touchLocalMutation();
 }
 
 export async function deleteManualCard(materialId: string, cardId: string): Promise<void> {
@@ -714,6 +798,7 @@ export async function deleteManualCard(materialId: string, cardId: string): Prom
     await tx.objectStore('card_state').delete(cardId);
   }
   await tx.done;
+  touchLocalMutation();
 }
 
 export async function ensureCardStates(materialId: string, cards: Flashcard[]): Promise<void> {
@@ -722,9 +807,11 @@ export async function ensureCardStates(materialId: string, cards: Flashcard[]): 
   const tx = db.transaction(['card_state'], 'readwrite');
   const store = tx.objectStore('card_state');
   const now = Date.now();
+  let createdAny = false;
   for (const card of cards) {
     const existing = await store.get(card.id);
     if (!existing) {
+      createdAny = true;
       await store.put({
         card_id: card.id,
         material_id: materialId,
@@ -739,6 +826,9 @@ export async function ensureCardStates(materialId: string, cards: Flashcard[]): 
     }
   }
   await tx.done;
+  if (createdAny) {
+    touchLocalMutation();
+  }
 }
 
 // ----------------------------------------------------
@@ -895,13 +985,10 @@ export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
     db.getAll('chat_messages'),
   ]);
 
-  // Riduci eventuali testi sorgente troppo lunghi nello snapshot leggero mantenendo tutto il percorso/lezioni/quiz/flashcard
+  // Escludi sempre il testo sorgente esteso dei libri dallo snapshot sync (< 1 MB per Vercel Hobby)
   const lightMaterials = materials.map((m) => ({
     ...m,
-    sourceText:
-      m.sourceText && m.sourceText.length > 6000
-        ? m.sourceText.slice(0, 6000)
-        : m.sourceText,
+    sourceText: '',
   }));
 
   return {
@@ -925,6 +1012,12 @@ export async function applySyncSnapshot(snapshot: SyncSnapshotPayload): Promise<
     'readwrite'
   );
 
+  // Preserva eventuale sourceText già presente localmente in IndexedDB (non sincronizzato via Redis)
+  const existingMaterials = await tx.objectStore('materials').getAll();
+  const localSourceById = new Map<string, string>(
+    existingMaterials.map((m) => [m.id, m.sourceText || ''])
+  );
+
   await tx.objectStore('exams').clear();
   await tx.objectStore('materials').clear();
   await tx.objectStore('card_state').clear();
@@ -935,7 +1028,12 @@ export async function applySyncSnapshot(snapshot: SyncSnapshotPayload): Promise<
     if (ex && ex.id) await tx.objectStore('exams').put(ex);
   }
   for (const mat of (snapshot.materials || []) as Material[]) {
-    if (mat && mat.id) await tx.objectStore('materials').put(mat);
+    if (mat && mat.id) {
+      await tx.objectStore('materials').put({
+        ...mat,
+        sourceText: mat.sourceText || localSourceById.get(mat.id) || '',
+      });
+    }
   }
   for (const st of (snapshot.cardStates || []) as CardState[]) {
     if (st && st.card_id) await tx.objectStore('card_state').put(st);
@@ -950,13 +1048,13 @@ export async function applySyncSnapshot(snapshot: SyncSnapshotPayload): Promise<
   await tx.done;
 
   if (typeof snapshot.studentName === 'string' && snapshot.studentName.trim()) {
-    setStudentName(snapshot.studentName);
+    setStudentName(snapshot.studentName, true);
   }
   if (snapshot.activeExamId) {
     localStorage.setItem(ACTIVE_EXAM_KEY, snapshot.activeExamId);
   }
   if (snapshot.stats && typeof snapshot.stats === 'object') {
-    saveUserStats(snapshot.stats as UserStats);
+    saveUserStats(snapshot.stats as UserStats, true);
   }
 }
 

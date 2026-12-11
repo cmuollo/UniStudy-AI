@@ -212,7 +212,8 @@ for (const vp of VIEWPORTS) {
     await page.getByRole('button', { name: 'Modifica flashcard corrente' }).click();
     await page.getByPlaceholder('Domanda...').fill('Domanda modificata su $\\hat{\\beta}$');
     await page.getByRole('button', { name: 'Salva Modifiche' }).click();
-    await expect(page.getByText(/Domanda modificata su/i)).toBeVisible();
+    await expect(page.getByPlaceholder('Domanda...')).toBeHidden();
+    await expect(page.locator('h3').getByText(/Domanda modificata su/i)).toBeVisible();
 
     // Genera altre flashcard on-demand
     const countBeforeExtra = await page.locator('main span:has-text("/")').first().textContent();
@@ -264,3 +265,120 @@ for (const vp of VIEWPORTS) {
     await assertCleanLayout(page, '12-settings-sync', vp.name);
   });
 }
+
+test('Regressione: aggiunta nuova lezione preserva progressi e stati SM-2 (desktop 1440x900)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const pushPayloads: Array<{ bytes: number; body: any }> = [];
+  await setupMockApi(page);
+  page.on('request', (req) => {
+    if (req.url().includes('/api/sync/push') && req.method() === 'POST') {
+      const raw = req.postData() || '';
+      pushPayloads.push({
+        bytes: Buffer.byteLength(raw, 'utf-8'),
+        body: req.postDataJSON(),
+      });
+    }
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+
+  // 1. Onboarding + Creazione esame con 2 unità iniziali
+  await page.goto('/');
+  await page.fill('#onboarding-name', 'Marco');
+  await page.getByRole('button', { name: 'Continua' }).click();
+
+  await page.getByRole('button', { name: '1° Anno Comune', exact: true }).click();
+  await page.getByRole('button', { name: /Design and Analysis of Algorithms/i }).click();
+  await page.getByRole('button', { name: 'Continua' }).click();
+
+  await page.getByRole('button', { name: /Tra 3 giorni/i }).click();
+  await page.getByRole('button', { name: 'Continua' }).click();
+  await page.getByRole('button', { name: /Conferma .* e continua/i }).click();
+
+  await page.locator('input[type="file"]').setInputFiles([
+    {
+      name: 'equazioni_normali.tex',
+      mimeType: 'text/x-tex',
+      buffer: SAMPLE_TEX_BUFFER,
+    },
+    {
+      name: 'appunti_algoritmi.md',
+      mimeType: 'text/markdown',
+      buffer: SAMPLE_MD_BUFFER,
+    },
+  ]);
+  await expect(page.getByText('equazioni_normali.tex')).toBeVisible();
+  await page.getByRole('button', { name: 'Genera bozza piano' }).click();
+  await expect(page.getByText('Calibra la tua preparazione')).toBeVisible();
+  await page.getByRole('button', { name: 'Crea Percorso di Studio' }).click();
+
+  await expect(page.getByTestId('path-node-0')).toBeVisible();
+  await expect(page.getByTestId('path-node-1')).toBeVisible();
+  const initialCount = await page.locator('[data-testid^="path-node-"]').count();
+  expect(initialCount).toBeGreaterThanOrEqual(2);
+
+  // 2. Completa l'Unità 1: prepara unità, valuta flashcard ('La so'), completa quiz, segna completata
+  await page.getByTestId('path-node-0').click();
+  const prepareBtn = page.getByRole('button', { name: 'Genera Schede, Quiz ed Esercizi' });
+  if (await prepareBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+    await prepareBtn.click();
+    await expect(prepareBtn).toBeHidden({ timeout: 15000 });
+  }
+
+  await page.getByRole('button', { name: /Flashcard Interattive/i }).click();
+  await expect(page.getByText('Tocca per girare').first()).toBeVisible();
+  await page.getByText('Tocca per girare').first().click();
+  await page.getByRole('button', { name: /La so/i }).click();
+  await page.waitForTimeout(350);
+  await page.getByRole('button', { name: 'Torna indietro' }).click(); // -> StudyHub
+
+  await page.getByRole('button', { name: /Quiz Scelta Multipla/i }).click();
+  for (let i = 0; i < 5; i++) {
+    await page.locator('main button:has-text("A")').first().click();
+    await page.getByRole('button', { name: /Prossima Domanda|Vedi Risultato/i }).click();
+  }
+  await expect(page.getByText('Il tuo punteggio')).toBeVisible();
+  await page.getByRole('button', { name: 'Torna al Capitolo' }).click();
+  await page.getByRole('button', { name: 'Torna indietro' }).click(); // -> ExamPathView
+
+  await page.getByTitle('Segna completato').first().click();
+  await expect(page.getByText(new RegExp(`1 su ${initialCount} unità completate`))).toBeVisible();
+
+  // 3. Aggiungi una nuova lezione tramite '+ Materiale' sullo stesso esame (ritorna fc_1/fc_2 collidenti)
+  await page.getByRole('button', { name: 'Materiale', exact: true }).click();
+  await page.getByRole('button', { name: 'Testo / Appunti', exact: true }).click();
+  await page.fill('#material-title', 'Programmazione Dinamica Avanzata');
+  await page.fill(
+    '#material-body',
+    'Definizione sottostruttura ottima e memoization per problemi su DAG con complessità $\\mathcal{O}(V + E)$.'
+  );
+  await page.getByRole('button', { name: 'Genera Lezione e Schede di Studio' }).click();
+
+  // Dopo l'ingestione UploadView naviga su 'detail' (ExamPathView)
+  // 4. Verifica conservazione progressi Unità 1 e append in coda della nuova unità
+  await expect(page.getByText(new RegExp(`1 su ${initialCount + 1} unità completate`))).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByTestId(`path-node-${initialCount}`)).toBeVisible();
+
+  await page.getByRole('main').getByRole('button', { name: 'Progressi', exact: true }).click();
+  const unit1Card = page.locator('main div.rounded-2xl', { hasText: 'Unità 1 ·' }).first();
+  await expect(unit1Card).toContainText('Completata');
+  await expect(unit1Card).toContainText(/Padronanza:\s*[1-9]\d*%/);
+  await expect(unit1Card).toContainText(/Quiz migliore:\s*[45]\/5/);
+
+  const appendedCard = page
+    .locator('main div.rounded-2xl', { hasText: `Unità ${initialCount + 1} ·` })
+    .first();
+  await expect(appendedCard).toContainText('Regressione Lineare e Complessità Asintotica');
+  await expect(appendedCard).toContainText('In corso');
+
+  // Attendi il debounce auto-sync (1200ms) e verifica payload leggero (< 950 KB, senza sourceText/blob/documents)
+  await page.waitForTimeout(1600);
+  expect(pushPayloads.length).toBeGreaterThan(0);
+  const latestPush = pushPayloads[pushPayloads.length - 1];
+  expect(latestPush.bytes).toBeLessThan(950 * 1024);
+  expect(latestPush.body.state.documents).toBeUndefined();
+  for (const mat of latestPush.body.state.materials || []) {
+    expect(mat.sourceText || '').toBe('');
+  }
+});

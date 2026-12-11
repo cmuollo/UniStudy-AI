@@ -4,6 +4,7 @@ import {
   deleteDocument,
   deleteExam,
   getExamDocuments,
+  getMaterials,
   saveDocument,
   saveExam,
   updateMaterial,
@@ -135,16 +136,13 @@ export const ExamEditView: React.FC = () => {
       };
       await saveExam(updatedExam);
 
-      // Riordina preservando tutti i progressi (completati, flashcard, quiz, chat):
-      // prima i capitoli ancora da studiare, in fondo quelli segnati "Già studiato"
-      const sorted = [...examMaterials].sort((a, b) => {
-        const aDone = a.completed ? 1 : 0;
-        const bDone = b.completed ? 1 : 0;
-        if (aDone !== bDone) return aDone - bDone;
-        const aStud = studiedMap[a.id] ? 1 : 0;
-        const bStud = studiedMap[b.id] ? 1 : 0;
+      // Legge lo stato più recente direttamente da IndexedDB e riordina senza toccare i progressi
+      const freshExamMaterials = (await getMaterials()).filter((m) => m.examId === activeExam.id);
+      const sorted = [...freshExamMaterials].sort((a, b) => {
+        const aStud = !a.completed && (studiedMap[a.id] ?? Boolean(a.alreadyStudied)) ? 1 : 0;
+        const bStud = !b.completed && (studiedMap[b.id] ?? Boolean(b.alreadyStudied)) ? 1 : 0;
         if (aStud !== bStud) return aStud - bStud;
-        return (a.unitOrder ?? 0) - (b.unitOrder ?? 0);
+        return (a.unitOrder ?? 9999) - (b.unitOrder ?? 9999) || a.createdAt - b.createdAt;
       });
 
       for (let i = 0; i < sorted.length; i++) {
@@ -152,8 +150,8 @@ export const ExamEditView: React.FC = () => {
         await updateMaterial({
           ...m,
           unitOrder: i + 1,
-          alreadyStudied: Boolean(studiedMap[m.id]),
-          difficultyLevel: unitDiffMap[m.id] || knowledgeLevel,
+          alreadyStudied: studiedMap[m.id] ?? Boolean(m.alreadyStudied),
+          difficultyLevel: unitDiffMap[m.id] || m.difficultyLevel || knowledgeLevel,
         });
       }
 
