@@ -9,6 +9,7 @@ export interface CatalogCourse {
   name: string;
   code?: string;
   cfu?: number;
+  year?: string;
   semester?: string;
   curricula: string[];
   isCustom?: boolean;
@@ -23,6 +24,7 @@ export interface StoredDocument {
   sizeBytes: number;
   totalPages: number;
   sections: DocumentSection[];
+  skippedPages?: number[];
   blob?: Blob;
   rawText?: string;
   previewDataUrl?: string;
@@ -170,6 +172,7 @@ export interface DocumentSection {
   startPage: number;
   endPage: number;
   charCount?: number;
+  excludedByDefault?: boolean;
 }
 
 export interface InspectFileResult {

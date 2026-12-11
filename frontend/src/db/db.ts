@@ -11,6 +11,7 @@ import {
   UserStats,
 } from '../types';
 import unisaCatalogData from '../data/unisaCatalog.json';
+import { SyncSnapshotPayload } from '../services/sync';
 
 interface UniStudyDB extends DBSchema {
   exams: {
@@ -52,6 +53,8 @@ const DB_NAME = 'bilim_db';
 const DB_VERSION = 3;
 const STUDENT_NAME_KEY = 'unistudy_user_name';
 const ACTIVE_EXAM_KEY = 'unistudy_active_exam_id';
+const CATALOG_VERSION_KEY = 'unistudy_catalog_version';
+const CATALOG_VERSION = 'ie227-2026-v2';
 
 function futureDateISO(daysFromNow: number): string {
   const d = new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
@@ -129,14 +132,23 @@ export async function getDB(): Promise<IDBPDatabase<UniStudyDB>> {
       },
     });
 
-    // Popola catalogo corsi UNISA se vuoto
+    // Popola o aggiorna il catalogo UNISA preservando eventuali corsi personalizzati
+    const currentCatalogVer = localStorage.getItem(CATALOG_VERSION_KEY);
     const catalogCount = await db.count('catalog_courses');
-    if (catalogCount === 0 && Array.isArray(unisaCatalogData)) {
+    if ((catalogCount === 0 || currentCatalogVer !== CATALOG_VERSION) && Array.isArray(unisaCatalogData)) {
+      const existingCourses = await db.getAll('catalog_courses');
       const tx = db.transaction('catalog_courses', 'readwrite');
+      const store = tx.objectStore('catalog_courses');
+      for (const existing of existingCourses) {
+        if (!existing.isCustom) {
+          await store.delete(existing.id);
+        }
+      }
       for (const course of unisaCatalogData as CatalogCourse[]) {
-        await tx.objectStore('catalog_courses').put(course);
+        await store.put(course);
       }
       await tx.done;
+      localStorage.setItem(CATALOG_VERSION_KEY, CATALOG_VERSION);
     }
 
     // Migra eventuali vecchi materiali orfani senza examId
@@ -704,6 +716,31 @@ export async function deleteManualCard(materialId: string, cardId: string): Prom
   await tx.done;
 }
 
+export async function ensureCardStates(materialId: string, cards: Flashcard[]): Promise<void> {
+  if (!cards || cards.length === 0) return;
+  const db = await getDB();
+  const tx = db.transaction(['card_state'], 'readwrite');
+  const store = tx.objectStore('card_state');
+  const now = Date.now();
+  for (const card of cards) {
+    const existing = await store.get(card.id);
+    if (!existing) {
+      await store.put({
+        card_id: card.id,
+        material_id: materialId,
+        itemType: 'flashcard',
+        difficulty: null,
+        nextReview: now,
+        reviewCount: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        repetitions: 0,
+      });
+    }
+  }
+  await tx.done;
+}
+
 // ----------------------------------------------------
 // QUIZ & INTEGRAZIONE SM-2
 // ----------------------------------------------------
@@ -845,6 +882,81 @@ export async function importAllDataJSON(jsonStr: string): Promise<void> {
 
   if (data.userStats) {
     saveUserStats(data.userStats);
+  }
+}
+
+export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
+  const db = await getDB();
+  const [exams, materials, cardStates, quizHistory, chatMessages] = await Promise.all([
+    db.getAll('exams'),
+    db.getAll('materials'),
+    db.getAll('card_state'),
+    db.getAll('quiz_history'),
+    db.getAll('chat_messages'),
+  ]);
+
+  // Riduci eventuali testi sorgente troppo lunghi nello snapshot leggero mantenendo tutto il percorso/lezioni/quiz/flashcard
+  const lightMaterials = materials.map((m) => ({
+    ...m,
+    sourceText:
+      m.sourceText && m.sourceText.length > 6000
+        ? m.sourceText.slice(0, 6000)
+        : m.sourceText,
+  }));
+
+  return {
+    version: 2,
+    studentName: getStudentName(),
+    activeExamId: localStorage.getItem(ACTIVE_EXAM_KEY),
+    exams,
+    materials: lightMaterials,
+    cardStates,
+    quizHistory,
+    chatMessages,
+    stats: getUserStats(),
+  };
+}
+
+export async function applySyncSnapshot(snapshot: SyncSnapshotPayload): Promise<void> {
+  if (!snapshot || typeof snapshot !== 'object') return;
+  const db = await getDB();
+  const tx = db.transaction(
+    ['exams', 'materials', 'card_state', 'quiz_history', 'chat_messages'],
+    'readwrite'
+  );
+
+  await tx.objectStore('exams').clear();
+  await tx.objectStore('materials').clear();
+  await tx.objectStore('card_state').clear();
+  await tx.objectStore('quiz_history').clear();
+  await tx.objectStore('chat_messages').clear();
+
+  for (const ex of (snapshot.exams || []) as Exam[]) {
+    if (ex && ex.id) await tx.objectStore('exams').put(ex);
+  }
+  for (const mat of (snapshot.materials || []) as Material[]) {
+    if (mat && mat.id) await tx.objectStore('materials').put(mat);
+  }
+  for (const st of (snapshot.cardStates || []) as CardState[]) {
+    if (st && st.card_id) await tx.objectStore('card_state').put(st);
+  }
+  for (const qh of (snapshot.quizHistory || []) as QuizHistory[]) {
+    if (qh && qh.id) await tx.objectStore('quiz_history').put(qh);
+  }
+  for (const msg of (snapshot.chatMessages || []) as ChatMessage[]) {
+    if (msg && msg.id) await tx.objectStore('chat_messages').put(msg);
+  }
+
+  await tx.done;
+
+  if (typeof snapshot.studentName === 'string' && snapshot.studentName.trim()) {
+    setStudentName(snapshot.studentName);
+  }
+  if (snapshot.activeExamId) {
+    localStorage.setItem(ACTIVE_EXAM_KEY, snapshot.activeExamId);
+  }
+  if (snapshot.stats && typeof snapshot.stats === 'object') {
+    saveUserStats(snapshot.stats as UserStats);
   }
 }
 

@@ -83,7 +83,7 @@ const MainAppContent: React.FC = () => {
     <div className={`safe-layout ${isImmersive ? '!pb-0 h-[100dvh] overflow-hidden' : ''}`}>
       {currentScreen !== 'onboarding' && <AppHeader />}
 
-      <main className={`flex-grow flex flex-col min-h-0 ${isImmersive ? 'pb-0 overflow-hidden' : 'pb-8'}`}>
+      <main className={`flex-grow flex flex-col min-h-0 ${isImmersive ? 'pb-0 overflow-hidden' : 'safe-page-bottom'}`}>
         {renderActiveScreen()}
       </main>
 

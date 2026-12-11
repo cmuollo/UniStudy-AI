@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { generateGuidedLesson } from '../../../services/api';
-import { updateMaterial } from '../../../db/db';
+import { ensureCardStates, updateMaterial } from '../../../db/db';
+import { Flashcard } from '../../../types';
 import { MathRenderer, MixedTextRenderer, RichStudyRenderer } from '../../ui/MathRenderer';
 import {
   BookOpen02Icon,
@@ -55,7 +56,7 @@ export const LessonView: React.FC = () => {
     setGenerating(true);
     setError(null);
     try {
-      const result = await generateGuidedLesson({
+      const { lesson: result, flashcards: generatedCards } = await generateGuidedLesson({
         examName: activeExam?.name || 'Corso Universitario',
         chapterTitle: activeMaterial.title,
         content: buildMaterialFallbackText(activeMaterial),
@@ -64,8 +65,31 @@ export const LessonView: React.FC = () => {
         lessonMode: activeMaterial.lessonMode || 'mini',
         studentName: studentName || undefined,
       });
-      const updated = { ...activeMaterial, guidedLesson: result };
+
+      const existingFronts = new Set(
+        (activeMaterial.flashcards || []).map((c) => c.front.trim().toLowerCase())
+      );
+      const uniqueNewCards: Flashcard[] = [];
+      for (const c of generatedCards) {
+        const key = c.front.trim().toLowerCase();
+        if (!existingFronts.has(key)) {
+          existingFronts.add(key);
+          uniqueNewCards.push({
+            ...c,
+            id: `fc_${Date.now()}_${uniqueNewCards.length}_${Math.random().toString(36).slice(2, 5)}`,
+          });
+        }
+      }
+
+      const mergedFlashcards = [...(activeMaterial.flashcards || []), ...uniqueNewCards];
+      const updated = {
+        ...activeMaterial,
+        guidedLesson: result,
+        flashcards: mergedFlashcards,
+        isPlannedOnly: false,
+      };
       await updateMaterial(updated);
+      await ensureCardStates(updated.id, uniqueNewCards);
       setActiveMaterial(updated);
       await refreshMaterials();
     } catch (err) {
@@ -124,7 +148,7 @@ export const LessonView: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 p-4 font-sans max-w-md md:max-w-2xl mx-auto w-full space-y-5">
+    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full space-y-5">
       {/* HEADER LEZIONE */}
       <div className="p-5 rounded-3xl bg-gradient-to-br from-blue-600 to-blue-800 dark:from-blue-700 dark:to-slate-900 border border-blue-400/20 text-white shadow-md">
         <div className="flex items-center justify-between gap-2 mb-2">
@@ -228,6 +252,26 @@ export const LessonView: React.FC = () => {
       )}
 
       {/* AZIONI FINALI */}
+      {activeMaterial.flashcards.length > 0 && (
+        <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-extrabold text-foreground">
+              {activeMaterial.flashcards.length} flashcard pronte per il ripasso
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              Generate automaticamente insieme alla lezione.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateTo('flashcards')}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 cursor-pointer"
+          >
+            Pratica ora
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 pt-2">
         <button
           onClick={() => navigateTo('tutor')}

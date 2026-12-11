@@ -1,6 +1,7 @@
 import {
   ClozeItem,
   DifficultyLevel,
+  Flashcard,
   GuidedLesson,
   InspectFileResult,
   LessonMode,
@@ -149,6 +150,37 @@ export async function ocrHandwrittenPages(images: string[], examName: string): P
   return extracted.trim();
 }
 
+export async function inferHandwrittenTopicTitles(
+  samples: { id: string; image: string }[],
+  examName = 'Esame Universitario'
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  if (!samples || samples.length === 0) return result;
+
+  for (let i = 0; i < samples.length; i += 8) {
+    const batch = samples.slice(i, i + 8);
+    try {
+      const response = await fetch(`${API_BASE}/infer-topic-title`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ samples: batch, examName }),
+      });
+      if (!response.ok) continue;
+      const data = (await response.json()) as {
+        titles?: { id: string; title: string }[];
+      };
+      for (const item of data.titles || []) {
+        if (item.id && item.title) {
+          result[item.id] = item.title.trim();
+        }
+      }
+    } catch {
+      // Fallback silenzioso ai titoli locali se offline
+    }
+  }
+  return result;
+}
+
 export interface IngestParams {
   title: string;
   examId: string;
@@ -225,7 +257,7 @@ export async function generateGuidedLesson(params: {
   difficultyLevel?: DifficultyLevel;
   lessonMode?: LessonMode;
   studentName?: string;
-}): Promise<GuidedLesson> {
+}): Promise<{ lesson: GuidedLesson; flashcards: Flashcard[] }> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/lesson`, {
@@ -244,10 +276,69 @@ export async function generateGuidedLesson(params: {
   }
 
   const data = await response.json();
-  return {
-    ...data,
+  const rawCards = Array.isArray(data.flashcards) ? (data.flashcards as Flashcard[]) : [];
+  const lessonPayload: GuidedLesson = {
+    title: data.title,
+    intro: data.intro,
+    estimatedMinutes: data.estimatedMinutes ?? 8,
+    keyConcepts: data.keyConcepts || [],
+    workedExample: data.workedExample || '',
+    commonPitfalls: data.commonPitfalls || [],
+    examTips: data.examTips || [],
     generatedAt: Date.now(),
-  } as GuidedLesson;
+  };
+
+  const normalizedCards: Flashcard[] = rawCards
+    .filter((c) => c && c.front && c.back)
+    .map((c, idx) => ({
+      id: c.id || `fc_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+      front: c.front,
+      back: c.back,
+      concept_id: c.concept_id || 'c_lesson',
+      difficulty: null,
+    }));
+
+  return {
+    lesson: lessonPayload,
+    flashcards: normalizedCards,
+  };
+}
+
+export async function generateExtraFlashcards(params: {
+  title: string;
+  content: string;
+  examName?: string;
+  difficultyLevel?: DifficultyLevel;
+  existingFronts?: string[];
+  count?: number;
+}): Promise<Flashcard[]> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/generate-flashcards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  } catch {
+    throw new Error('Impossibile contattare il servizio per generare nuove flashcard.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      await parseErrorMessage(response, 'Generazione di nuove flashcard non riuscita.')
+    );
+  }
+
+  const data = (await response.json()) as { flashcards?: Flashcard[] };
+  return (data.flashcards || [])
+    .filter((c) => c && c.front && c.back)
+    .map((c, idx) => ({
+      id: `fc_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+      front: c.front,
+      back: c.back,
+      concept_id: c.concept_id || 'c_extra',
+      difficulty: null,
+    }));
 }
 
 export async function sendTutorMessage(params: {

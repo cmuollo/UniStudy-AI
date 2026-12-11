@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { getCardStates, incrementMaterialErrors, updateCardDifficulty } from '../../../db/db';
+import {
+  deleteManualCard,
+  ensureCardStates,
+  getCardStates,
+  incrementMaterialErrors,
+  saveManualCard,
+  updateCardDifficulty,
+  updateMaterial,
+} from '../../../db/db';
+import { generateExtraFlashcards } from '../../../services/api';
 import { CardState, Flashcard } from '../../../types';
 import { MixedTextRenderer } from '../../ui/MathRenderer';
 import {
@@ -11,15 +20,23 @@ import {
   ArrowRight01Icon,
   BookOpen01Icon,
   SparklesIcon,
+  PlusSignIcon,
+  Trash01Icon,
 } from '@/components/ui/icons';
 
 export const FlashcardsView: React.FC = () => {
-  const { activeMaterial, navigateTo } = useApp();
+  const { activeMaterial, activeExam, navigateTo, refreshMaterials, refreshStats, setActiveMaterial } =
+    useApp();
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [, setCardStates] = useState<Record<string, CardState>>({});
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [isFlipped, setIsFlipped] = useState<boolean>(false);
   const [isShuffle, setIsShuffle] = useState<boolean>(false);
+  const [generatingExtra, setGeneratingExtra] = useState<boolean>(false);
+  const [extraError, setExtraError] = useState<string | null>(null);
+  const [editingInline, setEditingInline] = useState<boolean>(false);
+  const [editFront, setEditFront] = useState<string>('');
+  const [editBack, setEditBack] = useState<string>('');
 
   const [, setSessionReviewed] = useState<number>(0);
   const [sessionGotIt, setSessionGotIt] = useState<number>(0);
@@ -115,6 +132,82 @@ export const FlashcardsView: React.FC = () => {
     setTimeout(() => {
       setCurrentIndex((prev) => prev + 1);
     }, 150);
+  };
+
+  const handleOpenInlineEdit = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const current = cards[currentIndex];
+    if (!current) return;
+    setEditFront(current.front);
+    setEditBack(current.back);
+    setEditingInline(true);
+  };
+
+  const handleSaveInlineEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const current = cards[currentIndex];
+    if (!current || !editFront.trim() || !editBack.trim()) return;
+    const updatedCard: Flashcard = {
+      ...current,
+      front: editFront.trim(),
+      back: editBack.trim(),
+    };
+    await saveManualCard(activeMaterial.id, updatedCard);
+    setCards((prev) => prev.map((c) => (c.id === updatedCard.id ? updatedCard : c)));
+    await refreshMaterials();
+    setEditingInline(false);
+  };
+
+  const handleDeleteCurrentCard = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const current = cards[currentIndex];
+    if (!current) return;
+    if (!window.confirm('Vuoi eliminare definitivamente questa flashcard?')) return;
+    await deleteManualCard(activeMaterial.id, current.id);
+    const remaining = cards.filter((c) => c.id !== current.id);
+    setCards(remaining);
+    setCurrentIndex((idx) => Math.max(0, Math.min(idx, Math.max(0, remaining.length - 1))));
+    setIsFlipped(false);
+    await refreshMaterials();
+  };
+
+  const handleGenerateExtra = async () => {
+    if (generatingExtra) return;
+    setGeneratingExtra(true);
+    setExtraError(null);
+    try {
+      const baseText =
+        activeMaterial.sourceText?.trim() ||
+        `${activeMaterial.title}\n${activeMaterial.summary}\n${activeMaterial.concepts
+          .map((c) => `${c.term}: ${c.definition}`)
+          .join('\n')}`;
+      const generated = await generateExtraFlashcards({
+        title: activeMaterial.title,
+        content: baseText,
+        examName: activeExam?.name,
+        difficultyLevel: activeMaterial.difficultyLevel || 'intermedio',
+        existingFronts: activeMaterial.flashcards.map((c) => c.front),
+        count: 6,
+      });
+      if (generated.length > 0) {
+        const updated = {
+          ...activeMaterial,
+          flashcards: [...activeMaterial.flashcards, ...generated],
+        };
+        await updateMaterial(updated);
+        await ensureCardStates(updated.id, generated);
+        setActiveMaterial(updated);
+        await refreshMaterials();
+        setCards((prev) => [...prev, ...generated]);
+        refreshStats();
+      }
+    } catch (err) {
+      setExtraError(
+        err instanceof Error ? err.message : 'Impossibile generare nuove flashcard al momento.'
+      );
+    } finally {
+      setGeneratingExtra(false);
+    }
   };
 
   const handleDragStart = (clientX: number, clientY: number) => {
@@ -359,43 +452,116 @@ export const FlashcardsView: React.FC = () => {
 
   return (
     <div className="flex-1 flex flex-col p-4 max-w-md md:max-w-lg mx-auto w-full font-sans justify-between relative min-h-0 h-full">
-      <div className="flex justify-between items-center select-none py-1">
+      <div className="flex flex-wrap justify-between items-center gap-2 select-none py-1">
         <span className="text-xs font-bold px-3 py-1 bg-muted rounded-full text-foreground/80">
           {cards.length > 0 ? currentIndex + 1 : 0} / {cards.length}
         </span>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
+            type="button"
             onClick={() => setIsShuffle(!isShuffle)}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-border/40 transition-all cursor-pointer text-xs font-bold ${
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer text-[11px] font-bold ${
               isShuffle
-                ? 'bg-primary/10 text-primary border-primary/20'
-                : 'bg-card text-muted-foreground hover:text-foreground hover:border-border'
+                ? 'bg-primary/15 text-primary border-primary/30'
+                : 'bg-card text-muted-foreground border-border hover:text-foreground'
             }`}
-            title="Mescola carte"
+            title="Mescola schede"
           >
-            <ShuffleIcon size={14} />
+            <ShuffleIcon size={13} />
             <span>Mescola</span>
           </button>
 
           <button
+            type="button"
             onClick={() => navigateTo('card-editor')}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-card border border-border/40 text-muted-foreground hover:text-foreground hover:border-border transition-all cursor-pointer text-xs font-bold"
-            title="Modifica o aggiungi schede"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-primary/10 border border-primary/25 text-primary hover:bg-primary/15 transition-all cursor-pointer text-[11px] font-bold"
           >
-            <Edit01Icon size={14} />
-            <span>Modifica</span>
+            <PlusSignIcon size={13} />
+            <span>+ Nuova Flashcard</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={generatingExtra}
+            onClick={handleGenerateExtra}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-card border border-border text-foreground hover:border-blue-500/40 transition-all cursor-pointer text-[11px] font-bold disabled:opacity-45"
+          >
+            <SparklesIcon size={13} className="text-blue-500" />
+            <span>{generatingExtra ? 'Generazione...' : 'Genera altre Flashcard'}</span>
           </button>
         </div>
       </div>
 
+      {extraError && (
+        <div className="mt-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500">
+          {extraError}
+        </div>
+      )}
+
+      {editingInline && cards[currentIndex] && (
+        <form
+          onSubmit={handleSaveInlineEdit}
+          className="my-2 p-4 arcade-card space-y-3 z-20"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold text-foreground">Modifica Flashcard</span>
+            <button
+              type="button"
+              onClick={() => setEditingInline(false)}
+              className="text-xs font-bold text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              Annulla
+            </button>
+          </div>
+          <textarea
+            value={editFront}
+            onChange={(e) => setEditFront(e.target.value)}
+            rows={2}
+            className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:border-primary resize-none"
+            placeholder="Domanda..."
+          />
+          <textarea
+            value={editBack}
+            onChange={(e) => setEditBack(e.target.value)}
+            rows={3}
+            className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:border-primary resize-none"
+            placeholder="Risposta..."
+          />
+          <button
+            type="submit"
+            disabled={!editFront.trim() || !editBack.trim()}
+            className="w-full py-2.5 arcade-btn text-xs disabled:opacity-40"
+          >
+            Salva Modifiche
+          </button>
+        </form>
+      )}
+
       {cards.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto select-none">
-          <BookOpen01Icon size={40} className="text-muted-foreground/60 mb-4" />
-          <h4 className="font-heading font-bold text-base mb-1">Nessuna scheda disponibile</h4>
-          <p className="text-xs text-muted-foreground max-w-[220px] mb-4">
-            Puoi creare una scheda personalizzata cliccando su "Modifica" qui in alto.
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto select-none space-y-3">
+          <BookOpen01Icon size={40} className="text-muted-foreground/60 mb-1" />
+          <h4 className="font-heading font-bold text-base">Nessuna scheda disponibile</h4>
+          <p className="text-xs text-muted-foreground max-w-[240px]">
+            Genera una serie automatica dal tuo materiale oppure crea una flashcard manuale.
           </p>
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={generatingExtra}
+              onClick={handleGenerateExtra}
+              className="px-4 py-2.5 arcade-btn text-xs"
+            >
+              {generatingExtra ? 'Generazione...' : 'Genera altre Flashcard'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('card-editor')}
+              className="px-4 py-2.5 rounded-2xl border border-border bg-card text-foreground text-xs font-bold cursor-pointer"
+            >
+              + Nuova Flashcard
+            </button>
+          </div>
         </div>
       ) : (
         <div
@@ -406,18 +572,39 @@ export const FlashcardsView: React.FC = () => {
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className="flex-1 flex items-center justify-center my-6 cursor-grab active:cursor-grabbing select-none card-perspective touch-none"
+          className="flex-1 flex items-center justify-center my-4 cursor-grab active:cursor-grabbing select-none card-perspective touch-none"
         >
           <div className="w-full h-72 sm:h-80 relative" style={getCardSwipeStyle()}>
             <div className={`w-full h-full rounded-[2.5rem] relative card-inner ${isFlipped ? 'flipped' : ''}`}>
               {/* FRONTE */}
-              <div className="absolute inset-0 w-full h-full rounded-[2.5rem] bg-card border border-border/60 shadow-lg p-7 flex flex-col justify-between card-front overflow-hidden select-none">
+              <div className="absolute inset-0 w-full h-full rounded-[2.5rem] bg-card border border-border shadow-xl p-6 flex flex-col justify-between card-front overflow-hidden select-none">
                 {renderSwipeOverlay()}
                 <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground tracking-wider uppercase">
                   <span>Domanda</span>
-                  <span className="inline-flex items-center gap-1 text-primary">
-                    <SparklesIcon size={10} /> Richiamo Attivo
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleOpenInlineEdit}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      aria-label="Modifica flashcard corrente"
+                      title="Modifica flashcard"
+                      className="p-1.5 rounded-lg bg-muted/70 hover:bg-muted text-foreground transition-colors cursor-pointer"
+                    >
+                      <Edit01Icon size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteCurrentCard}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      aria-label="Elimina flashcard corrente"
+                      title="Elimina flashcard"
+                      className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 transition-colors cursor-pointer"
+                    >
+                      <Trash01Icon size={13} />
+                    </button>
+                  </div>
                 </div>
                 <div className="flex-1 flex items-center justify-center text-center my-4 overflow-y-auto pr-1 no-scrollbar select-none">
                   <h3 className="font-heading font-extrabold text-lg text-foreground px-2 leading-relaxed">

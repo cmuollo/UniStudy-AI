@@ -299,9 +299,31 @@ export const MixedTextRenderer: React.FC<MixedTextRendererProps> = ({
 
   const parts = sanitized.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
 
+  // Integra eventuale punteggiatura orfana (. , ; : ! ?) subito dopo un blocco display $$...$$
+  const mergedTokens: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    if (part.startsWith('$$') && part.endsWith('$$') && part.length >= 4) {
+      const nextRaw = parts[i + 1];
+      if (nextRaw) {
+        const punctMatch = nextRaw.match(/^[ \t\r\n]*([.,;:!?]+)(.*)$/s);
+        if (punctMatch) {
+          const inner = part.slice(2, -2).trim();
+          const punct = punctMatch[1];
+          const remainder = punctMatch[2] || '';
+          mergedTokens.push(`$$${inner}\\,${punct}$$`);
+          parts[i + 1] = remainder.replace(/^[ \t]*\n/, '\n');
+          continue;
+        }
+      }
+    }
+    mergedTokens.push(part);
+  }
+
   return (
     <span className={className}>
-      {parts.map((part, index) => {
+      {mergedTokens.map((part, index) => {
         if (part.startsWith('$$') && part.endsWith('$$') && part.length >= 4) {
           const formula = part.slice(2, -2).trim();
           return <MathRenderer key={index} formula={formula} displayMode={true} />;
