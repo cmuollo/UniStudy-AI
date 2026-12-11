@@ -1,9 +1,12 @@
 import json
+import logging
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
-from app.config import GEMINI_API_KEY
+from app.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS, GEMINI_MODEL
+
+logger = logging.getLogger("unistudy-gemini")
 
 
 # ---------------------------------------------------------------------------
@@ -132,16 +135,69 @@ def _get_client() -> genai.Client:
     return genai.Client(api_key=GEMINI_API_KEY)
 
 
+def _is_retryable_model_error(exc: Exception) -> bool:
+    msg = str(exc).upper()
+    markers = (
+        "503",
+        "UNAVAILABLE",
+        "429",
+        "RESOURCE_EXHAUSTED",
+        "404",
+        "NOT_FOUND",
+        "OVERLOADED",
+        "HIGH DEMAND",
+    )
+    return any(m in msg for m in markers)
+
+
+def _generate_content_with_fallback(
+    client: genai.Client,
+    contents: str,
+    config: types.GenerateContentConfig,
+) -> Any:
+    """Esegue generate_content provando GEMINI_MODEL seguito dalla catena di fallback."""
+    candidates: List[str] = []
+    for m in [GEMINI_MODEL, *GEMINI_FALLBACK_MODELS]:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    last_exc: Optional[Exception] = None
+    for idx, model_name in enumerate(candidates):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=config,
+            )
+            if idx > 0:
+                logger.info("Risposta ottenuta tramite modello di fallback: %s", model_name)
+            return response
+        except Exception as exc:
+            last_exc = exc
+            if idx < len(candidates) - 1 and _is_retryable_model_error(exc):
+                logger.warning(
+                    "Modello %s non disponibile (%s). Passo al fallback successivo...",
+                    model_name,
+                    str(exc)[:160],
+                )
+                continue
+            raise
+
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("Nessun modello Gemini disponibile al momento.")
+
+
 def generate_study_material(
     title: str, text_content: str, exam_name: Optional[str] = None
 ) -> Dict[str, Any]:
-    """Genera concetti, flashcard, quiz, esercizi cloze e simulazione orale in italiano con gemini-2.5-flash."""
+    """Genera concetti, flashcard, quiz, esercizi cloze e simulazione orale in italiano con Gemini."""
     client = _get_client()
     exam_header = f"Esame universitario: {exam_name}\n" if exam_name else ""
     prompt = f"{exam_header}Titolo Capitolo/Materiale: {title}\n\nContenuto:\n{text_content}"
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = _generate_content_with_fallback(
+        client=client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -169,8 +225,8 @@ def generate_practice_extras(
         f"basati rigorosamente su questo materiale:\n\n{text_content}"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = _generate_content_with_fallback(
+        client=client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -201,8 +257,8 @@ def generate_guided_lesson(
         f"Materiale di partenza:\n{text_content}"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = _generate_content_with_fallback(
+        client=client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -250,8 +306,8 @@ def chat_with_tutor(
         f"Rispondi come Tutor AI in italiano:"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = _generate_content_with_fallback(
+        client=client,
         contents=prompt,
         config=types.GenerateContentConfig(
             system_instruction=TUTOR_SYSTEM_PROMPT,

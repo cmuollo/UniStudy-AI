@@ -638,117 +638,118 @@ let dbPromise: Promise<IDBPDatabase<UniStudyDB>> | null = null;
 export async function getDB(): Promise<IDBPDatabase<UniStudyDB>> {
   if (dbPromise) return dbPromise;
 
-  dbPromise = openDB<UniStudyDB>(DB_NAME, DB_VERSION, {
-    upgrade(db, oldVersion, _newVersion, transaction) {
-      if (!db.objectStoreNames.contains('exams')) {
-        db.createObjectStore('exams', { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains('materials')) {
-        const matStore = db.createObjectStore('materials', { keyPath: 'id' });
-        matStore.createIndex('by-exam', 'examId');
-      } else if (oldVersion < 2) {
-        const matStore = transaction.objectStore('materials');
-        if (!matStore.indexNames.contains('by-exam')) {
+  dbPromise = (async () => {
+    const db = await openDB<UniStudyDB>(DB_NAME, DB_VERSION, {
+      upgrade(db, oldVersion, _newVersion, transaction) {
+        if (!db.objectStoreNames.contains('exams')) {
+          db.createObjectStore('exams', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('materials')) {
+          const matStore = db.createObjectStore('materials', { keyPath: 'id' });
           matStore.createIndex('by-exam', 'examId');
+        } else if (oldVersion < 2) {
+          const matStore = transaction.objectStore('materials');
+          if (!matStore.indexNames.contains('by-exam')) {
+            matStore.createIndex('by-exam', 'examId');
+          }
+        }
+
+        if (!db.objectStoreNames.contains('card_state')) {
+          const cardStore = db.createObjectStore('card_state', { keyPath: 'card_id' });
+          cardStore.createIndex('by-material', 'material_id');
+        }
+
+        if (!db.objectStoreNames.contains('quiz_history')) {
+          const quizStore = db.createObjectStore('quiz_history', { keyPath: 'id' });
+          quizStore.createIndex('by-material', 'material_id');
+        }
+
+        if (!db.objectStoreNames.contains('chat_messages')) {
+          const chatStore = db.createObjectStore('chat_messages', { keyPath: 'id' });
+          chatStore.createIndex('by-exam', 'examId');
+          chatStore.createIndex('by-material', 'materialId');
+        }
+      },
+    });
+
+    // Migra eventuali vecchi materiali senza examId o popola i dati demo
+    const existingExams = await db.getAll('exams');
+    const existingMaterials = await db.getAll('materials');
+
+    if (existingExams.length === 0 && existingMaterials.length === 0) {
+      const tx = db.transaction(['exams', 'materials', 'card_state', 'quiz_history'], 'readwrite');
+      for (const exam of MOCK_EXAMS) {
+        await tx.objectStore('exams').put(exam);
+      }
+      for (const material of MOCK_MATERIALS) {
+        await tx.objectStore('materials').put(material);
+        for (const card of material.flashcards) {
+          await tx.objectStore('card_state').put({
+            card_id: card.id,
+            material_id: material.id,
+            itemType: 'flashcard',
+            difficulty: null,
+            nextReview: Date.now(),
+            reviewCount: 0,
+            intervalDays: 0,
+            easeFactor: 2.5,
+            repetitions: 0,
+          });
+        }
+        for (const oq of material.oralQuestions || []) {
+          await tx.objectStore('card_state').put({
+            card_id: oq.id,
+            material_id: material.id,
+            itemType: 'oral',
+            difficulty: null,
+            nextReview: Date.now(),
+            reviewCount: 0,
+            intervalDays: 0,
+            easeFactor: 2.5,
+            repetitions: 0,
+          });
         }
       }
-
-      if (!db.objectStoreNames.contains('card_state')) {
-        const cardStore = db.createObjectStore('card_state', { keyPath: 'card_id' });
-        cardStore.createIndex('by-material', 'material_id');
+      await tx.objectStore('quiz_history').put({
+        id: 'qh_seed_1',
+        material_id: 'mat_ds_1',
+        score: 4,
+        date: Date.now() - 2 * 24 * 60 * 60 * 1000,
+        weakConcepts: ['c_ds_3'],
+      });
+      await tx.objectStore('quiz_history').put({
+        id: 'qh_seed_2',
+        material_id: 'mat_daa_1',
+        score: 5,
+        date: Date.now() - 1 * 24 * 60 * 60 * 1000,
+        weakConcepts: [],
+      });
+      await tx.done;
+    } else if (existingExams.length === 0 && existingMaterials.length > 0) {
+      const defaultExam: Exam = {
+        id: 'exam_migrated',
+        name: 'Esame Principale',
+        writtenDate: futureDateISO(21),
+        oralDate: futureDateISO(28),
+        targetGrade: '28',
+        totalPages: 120,
+        color: 'emerald',
+        createdAt: Date.now(),
+      };
+      const tx = db.transaction(['exams', 'materials'], 'readwrite');
+      await tx.objectStore('exams').put(defaultExam);
+      for (const mat of existingMaterials) {
+        if (!mat.examId) {
+          await tx.objectStore('materials').put({ ...mat, examId: defaultExam.id });
+        }
       }
-
-      if (!db.objectStoreNames.contains('quiz_history')) {
-        const quizStore = db.createObjectStore('quiz_history', { keyPath: 'id' });
-        quizStore.createIndex('by-material', 'material_id');
-      }
-
-      if (!db.objectStoreNames.contains('chat_messages')) {
-        const chatStore = db.createObjectStore('chat_messages', { keyPath: 'id' });
-        chatStore.createIndex('by-exam', 'examId');
-        chatStore.createIndex('by-material', 'materialId');
-      }
-    },
-  });
-
-  const db = await dbPromise;
-
-  // Migra eventuali vecchi materiali senza examId
-  const existingExams = await db.getAll('exams');
-  const existingMaterials = await db.getAll('materials');
-
-  if (existingExams.length === 0 && existingMaterials.length === 0) {
-    const tx = db.transaction(['exams', 'materials', 'card_state', 'quiz_history'], 'readwrite');
-    for (const exam of MOCK_EXAMS) {
-      await tx.objectStore('exams').put(exam);
+      await tx.done;
     }
-    for (const material of MOCK_MATERIALS) {
-      await tx.objectStore('materials').put(material);
-      for (const card of material.flashcards) {
-        await tx.objectStore('card_state').put({
-          card_id: card.id,
-          material_id: material.id,
-          itemType: 'flashcard',
-          difficulty: null,
-          nextReview: Date.now(),
-          reviewCount: 0,
-          intervalDays: 0,
-          easeFactor: 2.5,
-          repetitions: 0,
-        });
-      }
-      for (const oq of material.oralQuestions || []) {
-        await tx.objectStore('card_state').put({
-          card_id: oq.id,
-          material_id: material.id,
-          itemType: 'oral',
-          difficulty: null,
-          nextReview: Date.now(),
-          reviewCount: 0,
-          intervalDays: 0,
-          easeFactor: 2.5,
-          repetitions: 0,
-        });
-      }
-    }
-    await tx.objectStore('quiz_history').put({
-      id: 'qh_seed_1',
-      material_id: 'mat_ds_1',
-      score: 4,
-      date: Date.now() - 2 * 24 * 60 * 60 * 1000,
-      weakConcepts: ['c_ds_3'],
-    });
-    await tx.objectStore('quiz_history').put({
-      id: 'qh_seed_2',
-      material_id: 'mat_daa_1',
-      score: 5,
-      date: Date.now() - 1 * 24 * 60 * 60 * 1000,
-      weakConcepts: [],
-    });
-    await tx.done;
-  } else if (existingExams.length === 0 && existingMaterials.length > 0) {
-    // Migrazione da vecchio schema Bilim v1
-    const defaultExam: Exam = {
-      id: 'exam_migrated',
-      name: 'Esame Principale',
-      writtenDate: futureDateISO(21),
-      oralDate: futureDateISO(28),
-      targetGrade: '28',
-      totalPages: 120,
-      color: 'emerald',
-      createdAt: Date.now(),
-    };
-    const tx = db.transaction(['exams', 'materials'], 'readwrite');
-    await tx.objectStore('exams').put(defaultExam);
-    for (const mat of existingMaterials) {
-      if (!mat.examId) {
-        await tx.objectStore('materials').put({ ...mat, examId: defaultExam.id });
-      }
-    }
-    await tx.done;
-  }
 
-  return db;
+    return db;
+  })();
+
+  return dbPromise;
 }
 
 // ----------------------------------------------------

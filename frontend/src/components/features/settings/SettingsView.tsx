@@ -355,7 +355,7 @@ export const SettingsView: React.FC = () => {
           UniStudy AI · PWA Universitaria
         </span>
         <span className="text-[10px] font-semibold text-muted-foreground/40 block">
-          v2.0.0 · IndexedDB Offline + Gemini 2.5 Flash + Web Push
+          v2.0.0 · IndexedDB Offline + Gemini 3.8 Flash / 4 Hydrogen + Web Push
         </span>
       </div>
     </div>

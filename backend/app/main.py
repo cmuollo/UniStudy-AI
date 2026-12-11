@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from app.config import (
     CRON_SECRET,
     GEMINI_API_KEY,
+    GEMINI_MODEL,
     MAX_CONTENT_CHARS,
     VAPID_PUBLIC_KEY,
 )
@@ -108,6 +109,7 @@ async def health_check():
     return {
         "status": "ok",
         "geminiConfigured": bool(GEMINI_API_KEY),
+        "geminiModel": GEMINI_MODEL,
         "pushConfigured": is_push_configured(),
     }
 
@@ -155,12 +157,14 @@ async def ingest_endpoint(
     startPage: Optional[int] = Form(None),
     endPage: Optional[int] = Form(None),
     sectionId: Optional[str] = Form(None),
+    pageCount: Optional[int] = Form(None),
+    pageRange: Optional[str] = Form(None),
 ):
     """Estrae il contenuto selezionato e genera il pacchetto di studio completo in italiano."""
     try:
         content_text = ""
-        page_count: Optional[int] = None
-        page_range: Optional[str] = None
+        page_count: Optional[int] = pageCount
+        page_range: Optional[str] = pageRange
 
         if file:
             logger.info("Ingestione file: %s (sezione=%s, pp=%s-%s)", file.filename, sectionId, startPage, endPage)
@@ -178,9 +182,9 @@ async def ingest_endpoint(
             page_count = extracted.get("pageCount")
             page_range = extracted.get("pageRange")
         elif text:
-            logger.info("Ingestione testo incollato (%s caratteri)", len(text))
+            logger.info("Ingestione testo (%s caratteri, pageRange=%s)", len(text), page_range)
             content_text = text.strip()
-            if content_text:
+            if content_text and page_count is None:
                 page_count = max(1, (len(content_text) + 2499) // 2500)
         else:
             raise HTTPException(

@@ -102,7 +102,7 @@ export const ClozeView: React.FC = () => {
           Esercizi di Completamento (Cloze)
         </h2>
         <p className="text-sm text-muted-foreground mb-6">
-          Non ci sono ancora esercizi Cloze in questo capitolo. Puoi generarli subito con Gemini 2.5 Flash.
+          Non ci sono ancora esercizi Cloze in questo capitolo. Puoi generarli subito con Gemini 3.8 Flash / 4 Hydrogen.
         </p>
         {error && (
           <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">

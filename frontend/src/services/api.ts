@@ -128,6 +128,8 @@ export interface IngestParams {
   startPage?: number;
   endPage?: number;
   sectionId?: string;
+  pageCount?: number;
+  pageRange?: string;
 }
 
 export async function ingestMaterial(params: IngestParams): Promise<Material> {
@@ -142,6 +144,8 @@ export async function ingestMaterial(params: IngestParams): Promise<Material> {
     if (params.sectionId) formData.append('sectionId', params.sectionId);
   } else {
     formData.append('text', params.rawContent);
+    if (params.pageCount !== undefined) formData.append('pageCount', String(params.pageCount));
+    if (params.pageRange) formData.append('pageRange', params.pageRange);
   }
 
   let response: Response;

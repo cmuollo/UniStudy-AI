@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { ingestMaterial, inspectDocumentFile, scrapeUrlText } from '../../../services/api';
+import {
+  extractSelectedContentClient,
+  inspectFileClient,
+  supportsClientParsing,
+} from '../../../services/clientParser';
 import { addMaterial } from '../../../db/db';
 import { InspectFileResult } from '../../../types';
 import {
@@ -15,6 +20,7 @@ import {
 } from '@/components/ui/icons';
 
 const ACCEPTED_EXTENSIONS = ['pdf', 'tex', 'md', 'txt', 'docx', 'doc'];
+const SERVER_UPLOAD_SAFE_BYTES = 4 * 1024 * 1024; // ~4 MB per endpoint serverless Vercel
 
 export const UploadView: React.FC = () => {
   const { exams, activeExam, setActiveExamId, navigateTo, setActiveMaterial, refreshMaterials } =
@@ -23,14 +29,12 @@ export const UploadView: React.FC = () => {
   const [targetExamId, setTargetExamId] = useState<string>(() => activeExam?.id || exams[0]?.id || '');
   const [activeTab, setActiveTab] = useState<'file' | 'text' | 'url'>('file');
 
-  // Formati & Stato caricamento
   const [pastedText, setPastedText] = useState<string>('');
   const [pastedTitle, setPastedTitle] = useState<string>('');
   const [webUrl, setWebUrl] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
-  // Ispezione file grande (PDF 400+ pagine / LaTeX / Markdown)
   const [inspecting, setInspecting] = useState<boolean>(false);
   const [inspectProgress, setInspectProgress] = useState<number>(0);
   const [inspected, setInspected] = useState<InspectFileResult | null>(null);
@@ -40,7 +44,6 @@ export const UploadView: React.FC = () => {
   const [endPage, setEndPage] = useState<number>(15);
   const [customChapterTitle, setCustomChapterTitle] = useState<string>('');
 
-  // Generazione AI
   const [loading, setLoading] = useState<boolean>(false);
   const [loadingStep, setLoadingStep] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -56,7 +59,7 @@ export const UploadView: React.FC = () => {
   const loadingMessages = [
     'Estrazione testo dal capitolo selezionato...',
     'Pulizia formule LaTeX / KaTeX e blocchi di codice...',
-    'Analisi concetti e dimostrazioni con Gemini 2.5 Flash...',
+    'Analisi concetti e dimostrazioni con Gemini 3.8 Flash...',
     'Creazione flashcard SM-2 e quiz stile esame scritto...',
     'Generazione esercizi di completamento e domande orali...',
     'Salvataggio nel tuo spazio locale offline...',
@@ -81,13 +84,23 @@ export const UploadView: React.FC = () => {
       return;
     }
 
+    if (!supportsClientParsing(file.name) && file.size > SERVER_UPLOAD_SAFE_BYTES) {
+      setErrorMsg(
+        'I file DOCX superiori a 4 MB non possono essere inviati direttamente al server serverless. Esportalo in PDF (supportato senza limiti di dimensione anche oltre 50 MB) e ricaricalo!'
+      );
+      return;
+    }
+
     setSelectedFile(file);
     setInspected(null);
     setInspecting(true);
     setInspectProgress(10);
 
     try {
-      const info = await inspectDocumentFile(file, (pct) => setInspectProgress(pct));
+      const info = supportsClientParsing(file.name)
+        ? await inspectFileClient(file, (pct) => setInspectProgress(pct))
+        : await inspectDocumentFile(file, (pct) => setInspectProgress(pct));
+
       setInspected(info);
       const firstSection = info.sections[0];
       if (firstSection) {
@@ -95,9 +108,7 @@ export const UploadView: React.FC = () => {
         setStartPage(firstSection.startPage);
         setEndPage(firstSection.endPage);
         const baseName = file.name.replace(/\.[^/.]+$/, '');
-        setCustomChapterTitle(
-          info.sections.length > 1 ? firstSection.title : baseName
-        );
+        setCustomChapterTitle(info.sections.length > 1 ? firstSection.title : baseName);
       } else {
         setCustomChapterTitle(file.name.replace(/\.[^/.]+$/, ''));
       }
@@ -158,6 +169,9 @@ export const UploadView: React.FC = () => {
 
     let title = '';
     let content = '';
+    let useClientExtractedText = false;
+    let clientPageCount: number | undefined;
+    let clientPageRange: string | undefined;
 
     if (activeTab === 'file') {
       if (!selectedFile) return;
@@ -171,25 +185,43 @@ export const UploadView: React.FC = () => {
         );
         return;
       }
-      title =
-        customChapterTitle.trim() || selectedFile.name.replace(/\.[^/.]+$/, '');
+      title = customChapterTitle.trim() || selectedFile.name.replace(/\.[^/.]+$/, '');
+
+      if (supportsClientParsing(selectedFile.name)) {
+        setLoading(true);
+        try {
+          const extracted = await extractSelectedContentClient(selectedFile, {
+            startPage: inspected?.fileType === 'pdf' ? startPage : undefined,
+            endPage: inspected?.fileType === 'pdf' ? endPage : undefined,
+            sectionId: selectionMode === 'section' ? selectedSectionId || undefined : undefined,
+          });
+          content = extracted.text;
+          clientPageCount = extracted.pageCount;
+          clientPageRange = extracted.pageRange;
+          useClientExtractedText = true;
+        } catch (err) {
+          setLoading(false);
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'Impossibile estrarre il testo dal capitolo selezionato.'
+          );
+          return;
+        }
+      }
     } else if (activeTab === 'text') {
       if (pastedText.trim().length < 20) {
         setErrorMsg('Incolla almeno 20 caratteri di appunti o testo.');
         return;
       }
-      title =
-        pastedTitle.trim() ||
-        pastedText.trim().split(/\s+/).slice(0, 5).join(' ') + '...';
+      title = pastedTitle.trim() || pastedText.trim().split(/\s+/).slice(0, 5).join(' ') + '...';
       content = pastedText;
     } else {
       if (!webUrl.startsWith('http://') && !webUrl.startsWith('https://')) {
         setErrorMsg('Inserisci un URL valido che inizi con http:// o https://');
         return;
       }
-      title =
-        pastedTitle.trim() ||
-        webUrl.replace('https://', '').replace('http://', '').split('/')[0];
+      title = pastedTitle.trim() || webUrl.replace('https://', '').replace('http://', '').split('/')[0];
       setLoading(true);
       try {
         content = await scrapeUrlText(webUrl);
@@ -213,14 +245,16 @@ export const UploadView: React.FC = () => {
         examId: examObj.id,
         examName: examObj.name,
         rawContent: content,
-        sourceType: activeTab,
-        file: selectedFile || undefined,
-        startPage: isPdfPages ? startPage : undefined,
-        endPage: isPdfPages ? endPage : undefined,
+        sourceType: useClientExtractedText ? 'text' : activeTab,
+        file: useClientExtractedText ? undefined : selectedFile || undefined,
+        startPage: !useClientExtractedText && isPdfPages ? startPage : undefined,
+        endPage: !useClientExtractedText && isPdfPages ? endPage : undefined,
         sectionId:
-          activeTab === 'file' && selectionMode === 'section'
+          !useClientExtractedText && activeTab === 'file' && selectionMode === 'section'
             ? selectedSectionId || undefined
             : undefined,
+        pageCount: clientPageCount,
+        pageRange: clientPageRange,
       });
 
       await addMaterial(material);
@@ -234,7 +268,7 @@ export const UploadView: React.FC = () => {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Elaborazione non riuscita. Verifica che il backend sia avviato e riprova.'
+          : 'Elaborazione non riuscita. Verifica la connessione e riprova.'
       );
       setLoading(false);
     }
@@ -279,7 +313,7 @@ export const UploadView: React.FC = () => {
           Carica Nuovo Capitolo
         </h2>
         <p className="text-sm text-muted-foreground">
-          Supporta PDF lunghi (400+ pagine con selezione capitoli/pagine), LaTeX (.tex), Markdown (.md), TXT e DOCX.
+          Supporta PDF di qualsiasi peso (anche &gt;50 MB e 400+ pagine grazie all’estrazione locale nel browser), LaTeX (.tex), Markdown (.md), TXT e DOCX.
         </p>
       </div>
 
@@ -344,7 +378,6 @@ export const UploadView: React.FC = () => {
       </div>
 
       <form onSubmit={handleIngest} className="space-y-5">
-        {/* TAB FILE */}
         {activeTab === 'file' && (
           <div className="space-y-4">
             <div
@@ -379,14 +412,13 @@ export const UploadView: React.FC = () => {
               <h3 className="font-heading font-bold text-sm mb-1 text-foreground">
                 {selectedFile ? selectedFile.name : 'Seleziona o trascina un file'}
               </h3>
-              <p className="text-xs text-muted-foreground max-w-[260px]">
+              <p className="text-xs text-muted-foreground max-w-[280px]">
                 {selectedFile
                   ? `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB`
-                  : 'PDF, LaTeX (.tex), Markdown (.md), DOCX o TXT'}
+                  : 'PDF (senza limite 4,5 MB), LaTeX (.tex), Markdown (.md), TXT o DOCX'}
               </p>
             </div>
 
-            {/* PROGRESS BAR ANALISI FILE */}
             {inspecting && (
               <div className="p-4 rounded-2xl bg-card border border-border/50 space-y-2">
                 <div className="flex justify-between text-xs font-bold text-foreground">
@@ -402,7 +434,6 @@ export const UploadView: React.FC = () => {
               </div>
             )}
 
-            {/* SELETTORE CAPITOLO / INTERVALLO PAGINE */}
             {inspected && !inspecting && (
               <div className="p-4 rounded-3xl bg-card border border-primary/25 shadow-sm space-y-4">
                 <div className="flex items-center justify-between gap-2">
@@ -521,7 +552,6 @@ export const UploadView: React.FC = () => {
           </div>
         )}
 
-        {/* TAB TESTO */}
         {activeTab === 'text' && (
           <div className="space-y-4">
             <div className="space-y-1.5">
@@ -553,7 +583,6 @@ export const UploadView: React.FC = () => {
           </div>
         )}
 
-        {/* TAB URL */}
         {activeTab === 'url' && (
           <div className="space-y-4">
             <div className="space-y-1.5">

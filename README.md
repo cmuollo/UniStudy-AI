@@ -2,7 +2,7 @@
 
 **UniStudy AI** è una Progressive Web App 100% in italiano progettata per studenti universitari italiani (esami con prova scritta e orale, votazione `18–30L`, dimostrazioni formali, algoritmi, matematica e statistica).
 
-Costruita con **React 19 + TypeScript + Vite PWA + KaTeX + IndexedDB** sul frontend e **FastAPI + Google Gemini (`gemini-2.5-flash`) + Web Push** sul backend, pronta per il deploy su **Vercel** e l'installazione su **iPhone (Aggiungi a schermata Home), Android e Desktop**.
+Costruita con **React 19 + TypeScript + Vite PWA + KaTeX + IndexedDB** sul frontend e **FastAPI + Google Gemini (`gemini-3.8-flash` con fallback automatico su `gemini-4-hydrogen` e `gemini-3.5-flash-lite`) + Web Push** sul backend, pronta per il deploy su **Vercel** e l'installazione su **iPhone (Aggiungi a schermata Home), Android e Desktop**.
 
 ---
 
