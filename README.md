@@ -44,7 +44,7 @@ Copia `.env.example` (per Vercel) o `backend/.env.example` (per sviluppo locale)
 ### Come generare le chiavi VAPID in 1 comando
 ```bash
 python -m pip install py-vapid
-python -c "from py_vapid import Vapid; v = Vapid(); v.generate_keys(); print('VAPID_PUBLIC_KEY=' + v.public_key_urlsafe()); print('VAPID_PRIVATE_KEY=' + v.private_key_urlsafe())"
+python -c "import base64; from py_vapid import Vapid; from cryptography.hazmat.primitives import serialization; v = Vapid(); v.generate_keys(); pub = base64.urlsafe_b64encode(v.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)).rstrip(b'=').decode(); priv = base64.urlsafe_b64encode(v.private_key.private_numbers().private_value.to_bytes(32, 'big')).rstrip(b'=').decode(); print('VAPID_PUBLIC_KEY=' + pub); print('VAPID_PRIVATE_KEY=' + priv)"
 ```
 
 ---
