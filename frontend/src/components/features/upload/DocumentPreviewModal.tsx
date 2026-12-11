@@ -143,29 +143,39 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 }) => {
   const baseDocTitle = useMemo(() => doc.name.replace(/\.[^/.]+$/, ''), [doc.name]);
 
+  const skippedSet = useMemo(() => new Set(doc.skippedPages || []), [doc.skippedPages]);
+
   const [selectedPages, setSelectedPages] = useState<number[]>(() => {
     if (doc.fileType !== 'pdf') return [];
-    const firstSec = doc.sections[0];
+    const skip = new Set(doc.skippedPages || []);
+    const firstSec = doc.sections.find((s) => !s.excludedByDefault) || doc.sections[0];
     if (firstSec) {
       const end = Math.min(firstSec.endPage, firstSec.startPage + 14);
       const list: number[] = [];
-      for (let p = firstSec.startPage; p <= end; p++) list.push(p);
-      return list;
+      for (let p = firstSec.startPage; p <= end; p++) {
+        if (!skip.has(p)) list.push(p);
+      }
+      if (list.length > 0) return list;
     }
     const maxDefault = Math.min(doc.totalPages, 10);
-    return Array.from({ length: maxDefault }, (_, i) => i + 1);
+    const out: number[] = [];
+    for (let p = 1; p <= maxDefault; p++) {
+      if (!skip.has(p)) out.push(p);
+    }
+    return out.length > 0 ? out : [1];
   });
 
   const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>(() => {
     if (doc.fileType === 'pdf' || doc.fileType === 'image') return [];
-    const first = doc.sections[0];
-    return first ? [first.id] : [];
+    const firstUseful = doc.sections.find((s) => !s.excludedByDefault) || doc.sections[0];
+    return firstUseful ? [firstUseful.id] : [];
   });
 
   const [lessonMode, setLessonMode] = useState<LessonMode>('full');
   const [title, setTitle] = useState<string>(() => {
-    if (doc.sections.length > 1 && doc.sections[0]) {
-      return doc.sections[0].title;
+    const firstUseful = doc.sections.find((s) => !s.excludedByDefault) || doc.sections[0];
+    if (firstUseful && doc.sections.length > 1) {
+      return firstUseful.title;
     }
     return baseDocTitle;
   });
@@ -214,8 +224,12 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
   const selectAllPdfPages = () => {
     const all: number[] = [];
-    for (let p = 1; p <= doc.totalPages; p++) all.push(p);
-    setSelectedPages(all);
+    for (let p = 1; p <= doc.totalPages; p++) {
+      if (!skippedSet.has(p)) all.push(p);
+    }
+    setSelectedPages(
+      all.length > 0 ? all : Array.from({ length: doc.totalPages }, (_, i) => i + 1)
+    );
     if (!titleEdited) setTitle(baseDocTitle);
   };
 

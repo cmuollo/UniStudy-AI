@@ -17,6 +17,7 @@ from app.services.gemini import (
     generate_guided_lesson,
     generate_practice_extras,
     generate_study_material,
+    infer_topic_titles_vision,
 )
 from app.services.parser import extract_text_from_file, inspect_file
 from app.services.push import (
@@ -87,6 +88,16 @@ class PracticeExtrasRequest(BaseModel):
 
 class OcrPagesRequest(BaseModel):
     images: List[str]
+    examName: str = "Esame Universitario"
+
+
+class TopicTitleSampleRequest(BaseModel):
+    id: str
+    image: str
+
+
+class InferTopicTitleRequest(BaseModel):
+    samples: List[TopicTitleSampleRequest]
     examName: str = "Esame Universitario"
 
 
@@ -371,6 +382,43 @@ async def ocr_pages_endpoint(request: OcrPagesRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Trascrizione OCR non riuscita: {exc}",
+        )
+
+
+@app.post("/api/infer-topic-title")
+async def infer_topic_title_endpoint(request: InferTopicTitleRequest):
+    """Deduce titoli semantici per blocchi di appunti manoscritti da singole pagine campione leggere."""
+    if not request.samples:
+        raise HTTPException(
+            status_code=400,
+            detail="Nessuna pagina campione fornita.",
+        )
+    if len(request.samples) > 8:
+        raise HTTPException(
+            status_code=400,
+            detail="Puoi inviare al massimo 8 campioni per richiesta.",
+        )
+
+    total_bytes = sum(len((s.image or "").encode("utf-8")) for s in request.samples)
+    if total_bytes > int(2.5 * 1024 * 1024):
+        raise HTTPException(
+            status_code=400,
+            detail="Campioni troppo pesanti: riduci la risoluzione delle anteprime.",
+        )
+
+    try:
+        titles = infer_topic_titles_vision(
+            samples=[s.model_dump() for s in request.samples],
+            exam_name=request.examName,
+        )
+        return {"titles": titles}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore inferenza titolo semantico: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Impossibile dedurre i titoli degli argomenti: {exc}",
         )
 
 

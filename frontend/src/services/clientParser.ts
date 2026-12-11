@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
+import { inferHandwrittenTopicTitles } from './api';
 import {
   DocumentSection,
   InspectFileResult,
@@ -11,10 +12,40 @@ import {
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 const CHARS_PER_PAGE = 2500;
-const BOOK_CHUNK_PAGES = 15;
+const MIN_UNIT_PAGES = 4;
+const TARGET_UNIT_PAGES = 7;
+const MAX_UNIT_PAGES = 10;
+const HANDWRITTEN_BLOCK_PAGES = 6;
 const SLIDES_CHUNK_PAGES = 8;
 const TEXT_CHUNK_CHARS = 12000;
 const VISION_MAX_BYTES = 480 * 1024;
+const TITLE_SAMPLE_MAX_BYTES = 145 * 1024;
+
+const JUNK_TITLE_RE =
+  /^(?:copertina|cover|frontespizio|title\s*page|pagina\s*del\s*titolo|indice(?:\s+generale|\s+analitico)?|sommario|table\s+of\s+contents|contents|prefazione|preface|foreword|introduzione\s+editoriale|nota\s+dell['’]?autore|ringraziamenti|acknowledg[e]?ments|dedica|dedication|bibliografia|riferimenti(?:\s+bibliografici)?|references|works\s+cited|colophon|errata)$/i;
+
+function isJunkTitle(title: string): boolean {
+  const cleaned = title
+    .replace(/^[\d.\s\-–—]+/, '')
+    .replace(/[:.\-–—\s]+$/, '')
+    .trim();
+  if (!cleaned) return true;
+  return JUNK_TITLE_RE.test(cleaned);
+}
+
+function isJunkPageText(raw: string): boolean {
+  const compact = raw.replace(/\s+/g, '');
+  if (compact.length < 55) return true;
+  const lines = raw
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const dottedTocLines = lines.filter((l) => /\.{4,}\s*\d+$/.test(l)).length;
+  if (dottedTocLines >= 3) return true;
+  const firstLine = (lines[0] || '').trim();
+  if (isJunkTitle(firstLine) && compact.length < 900) return true;
+  return false;
+}
 
 const CHAPTER_HEADING_RE =
   /^(?:Capitolo|Chapter|Sezione|Section|Parte|Part|Lezione|Modulo|Unit[àa])\s+[\dIVX]+[\s:.\-–—].*|^\d+(?:\.\d+)?\s+[A-ZÀ-Ü][^\n]{3,80}$/i;
@@ -426,24 +457,177 @@ async function flattenOutline(
   return results;
 }
 
+async function extractPageRawText(pdf: pdfjsLib.PDFDocumentProxy, pageNum: number): Promise<string> {
+  const page = await pdf.getPage(pageNum);
+  const tc = await page.getTextContent();
+  let pageStr = '';
+  for (const item of tc.items) {
+    if ('str' in item) {
+      pageStr += item.str + (item.hasEOL ? '\n' : ' ');
+    }
+  }
+  return pageStr.replace(/[ \t]+\n/g, '\n').trim();
+}
+
+function normalizeSectionsToWindow(
+  sections: DocumentSection[],
+  totalPages: number,
+  forceChunkWindow: boolean
+): DocumentSection[] {
+  const expanded: DocumentSection[] = [];
+
+  for (const sec of sections) {
+    const excluded = Boolean(sec.excludedByDefault) || isJunkTitle(sec.title);
+    const span = Math.max(1, sec.endPage - sec.startPage + 1);
+    if (excluded || span <= MAX_UNIT_PAGES) {
+      expanded.push({ ...sec, excludedByDefault: excluded || undefined });
+      continue;
+    }
+
+    // Suddividi capitoli lunghi in blocchi coerenti da 6-10 pagine
+    const numParts = Math.ceil(span / TARGET_UNIT_PAGES);
+    const step = Math.min(MAX_UNIT_PAGES, Math.max(MIN_UNIT_PAGES, Math.ceil(span / numParts)));
+    let cur = sec.startPage;
+    let partIdx = 1;
+    while (cur <= sec.endPage) {
+      let end = Math.min(sec.endPage, cur + step - 1);
+      const remaining = sec.endPage - end;
+      if (remaining > 0 && remaining < MIN_UNIT_PAGES && end - cur + 1 + remaining <= MAX_UNIT_PAGES) {
+        end = sec.endPage;
+      }
+      expanded.push({
+        id: `${sec.id}_p${partIdx}`,
+        title: partIdx === 1 && end === sec.endPage ? sec.title : `${sec.title} (Parte ${partIdx})`,
+        startPage: cur,
+        endPage: end,
+      });
+      cur = end + 1;
+      partIdx++;
+    }
+  }
+
+  // Unisci piccole sezioni consecutive (< 4 pagine) su documenti medio-grandi per restare tra 4 e 10 pagine
+  if (totalPages < 8 && !forceChunkWindow) {
+    return expanded.map((s, i) => ({ ...s, id: `sec_${i + 1}` }));
+  }
+
+  const merged: DocumentSection[] = [];
+  for (const sec of expanded) {
+    if (sec.excludedByDefault) {
+      merged.push(sec);
+      continue;
+    }
+    const secSpan = sec.endPage - sec.startPage + 1;
+    const prev = merged[merged.length - 1];
+    if (prev && !prev.excludedByDefault && prev.endPage + 1 === sec.startPage) {
+      const prevSpan = prev.endPage - prev.startPage + 1;
+      if ((prevSpan < MIN_UNIT_PAGES || secSpan < MIN_UNIT_PAGES) && prevSpan + secSpan <= MAX_UNIT_PAGES) {
+        const cleanPrevTitle = prev.title.replace(/\s+\+.*$/, '');
+        prev.title =
+          cleanPrevTitle === sec.title ? prev.title : `${cleanPrevTitle} · ${sec.title}`.slice(0, 95);
+        prev.endPage = sec.endPage;
+        continue;
+      }
+    }
+    merged.push({ ...sec });
+  }
+
+  return merged.map((s, idx) => ({ ...s, id: `sec_${idx + 1}` }));
+}
+
+async function detectScannedPdf(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  totalPages: number,
+  sourceCategory: SourceCategory
+): Promise<boolean> {
+  if (sourceCategory === 'handwritten') return true;
+  const sampleCount = Math.min(3, totalPages);
+  let totalChars = 0;
+  for (let p = 1; p <= sampleCount; p++) {
+    const txt = await extractPageRawText(pdf, p);
+    totalChars += txt.replace(/\s+/g, '').length;
+  }
+  return totalChars / Math.max(1, sampleCount) < 40;
+}
+
 async function buildPdfSections(
   pdf: pdfjsLib.PDFDocumentProxy,
   totalPages: number,
   sourceCategory: SourceCategory,
+  examName: string,
   onProgress?: (pct: number) => void
-): Promise<DocumentSection[]> {
-  if (sourceCategory === 'handwritten') {
-    const sections: DocumentSection[] = [];
-    for (let p = 1; p <= totalPages; p++) {
-      sections.push({
-        id: `sec_${p}`,
-        title: `Pagina ${p}`,
-        startPage: p,
-        endPage: p,
+): Promise<{ sections: DocumentSection[]; skippedPages: number[] }> {
+  const isScanned = await detectScannedPdf(pdf, totalPages, sourceCategory);
+  const skippedPages: number[] = [];
+
+  if (isScanned) {
+    const chunk = HANDWRITTEN_BLOCK_PAGES;
+    const rawBlocks: DocumentSection[] = [];
+    let start = 1;
+    let idx = 1;
+    while (start <= totalPages) {
+      let end = Math.min(totalPages, start + chunk - 1);
+      const rem = totalPages - end;
+      if (rem > 0 && rem < MIN_UNIT_PAGES && end - start + 1 + rem <= MAX_UNIT_PAGES) {
+        end = totalPages;
+      }
+      rawBlocks.push({
+        id: `hw_${idx}`,
+        title: `Appunti Manoscritti · Argomento ${idx}`,
+        startPage: start,
+        endPage: end,
       });
+      start = end + 1;
+      idx++;
     }
-    return sections;
+
+    // Estrai 1 sola pagina campione (< 150 KB) per ciascun blocco per inferire titolo semantico
+    try {
+      const samples: { id: string; image: string }[] = [];
+      for (const blk of rawBlocks.slice(0, 16)) {
+        const samplePage = blk.startPage;
+        const sampleUrl = await renderPdfPageSampleForTitle(pdf, samplePage);
+        samples.push({ id: blk.id, image: sampleUrl });
+      }
+      onProgress?.(78);
+      if (samples.length > 0) {
+        const inferred = await inferHandwrittenTopicTitles(samples, examName);
+        rawBlocks.forEach((blk) => {
+          if (inferred[blk.id]) {
+            blk.title = inferred[blk.id];
+          }
+        });
+      }
+    } catch {
+      // Silenzioso: mantiene titoli semantici di fallback
+    }
+
+    return {
+      sections: rawBlocks.map((s, i) => ({ ...s, id: `sec_${i + 1}` })),
+      skippedPages: [],
+    };
   }
+
+  // Rilevazione pagine inutili (copertine, indici, bibliografia, pagine quasi vuote)
+  if (totalPages <= 100) {
+    for (let p = 1; p <= totalPages; p++) {
+      const txt = await extractPageRawText(pdf, p);
+      if (isJunkPageText(txt)) {
+        skippedPages.push(p);
+      }
+    }
+  } else {
+    // Su PDF molto grandi campiona prime 6 e ultime 6 pagine (frontespizi, indici, bibliografie)
+    const edgePages = [
+      ...Array.from({ length: Math.min(6, totalPages) }, (_, i) => i + 1),
+      ...Array.from({ length: Math.min(6, totalPages) }, (_, i) => totalPages - i).reverse(),
+    ];
+    for (const p of Array.from(new Set(edgePages))) {
+      const txt = await extractPageRawText(pdf, p);
+      if (isJunkPageText(txt)) skippedPages.push(p);
+    }
+  }
+  const skippedSet = new Set(skippedPages);
 
   let candidates: { title: string; page: number }[] = [];
   try {
@@ -467,11 +651,9 @@ async function buildPdfSections(
   if (deduped.length < 2 && totalPages > 1 && totalPages <= 120) {
     const hits: { title: string; page: number }[] = [];
     for (let p = 1; p <= totalPages; p++) {
-      const page = await pdf.getPage(p);
-      const tc = await page.getTextContent();
-      const textLines = tc.items
-        .map((it) => ('str' in it ? it.str : ''))
-        .join(' ')
+      if (skippedSet.has(p)) continue;
+      const rawPage = await extractPageRawText(pdf, p);
+      const textLines = rawPage
         .split(/\s{2,}|\n/)
         .map((s) => s.trim())
         .filter(Boolean)
@@ -490,54 +672,85 @@ async function buildPdfSections(
     if (hits.length >= 2) deduped = hits;
   }
 
-  const sections: DocumentSection[] = [];
+  const rawSections: DocumentSection[] = [];
   if (deduped.length >= 2) {
     if (deduped[0].page > 1) {
-      sections.push({
+      rawSections.push({
         id: 'sec_0',
-        title: 'Introduzione / Indice iniziale',
+        title: 'Introduzione / Pagine preliminari',
         startPage: 1,
         endPage: deduped[0].page - 1,
+        excludedByDefault: true,
       });
     }
     for (let i = 0; i < deduped.length; i++) {
       const startP = deduped[i].page;
       const endP = i + 1 < deduped.length ? Math.max(startP, deduped[i + 1].page - 1) : totalPages;
-      sections.push({
+      const allSkipped = Array.from({ length: endP - startP + 1 }, (_, k) => startP + k).every((p) =>
+        skippedSet.has(p)
+      );
+      rawSections.push({
         id: `sec_${i + 1}`,
         title: deduped[i].title,
         startPage: startP,
         endPage: endP,
+        excludedByDefault: allSkipped || isJunkTitle(deduped[i].title) || undefined,
       });
     }
-    return sections;
+    return {
+      sections: normalizeSectionsToWindow(rawSections, totalPages, true),
+      skippedPages,
+    };
   }
 
-  const chunkPages = sourceCategory === 'slides' ? SLIDES_CHUNK_PAGES : BOOK_CHUNK_PAGES;
-  const unitLabel = sourceCategory === 'slides' ? 'Slide' : 'Pagine';
+  const chunkPages = sourceCategory === 'slides' ? SLIDES_CHUNK_PAGES : TARGET_UNIT_PAGES;
+  const usefulPages: number[] = [];
+  for (let p = 1; p <= totalPages; p++) {
+    if (!skippedSet.has(p)) usefulPages.push(p);
+  }
+  const activePages = usefulPages.length > 0 ? usefulPages : Array.from({ length: totalPages }, (_, i) => i + 1);
 
-  if (totalPages > chunkPages) {
+  if (activePages.length > chunkPages) {
     let chunkIdx = 1;
-    for (let startP = 1; startP <= totalPages; startP += chunkPages) {
-      const endP = Math.min(totalPages, startP + chunkPages - 1);
-      sections.push({
+    let cursor = 0;
+    while (cursor < activePages.length) {
+      let endIdx = Math.min(activePages.length - 1, cursor + chunkPages - 1);
+      const rem = activePages.length - 1 - endIdx;
+      if (rem > 0 && rem < MIN_UNIT_PAGES && endIdx - cursor + 1 + rem <= MAX_UNIT_PAGES) {
+        endIdx = activePages.length - 1;
+      }
+      const startP = activePages[cursor];
+      const endP = activePages[endIdx];
+      rawSections.push({
         id: `sec_${chunkIdx}`,
-        title: `Blocco ${chunkIdx} (${unitLabel} ${startP}–${endP})`,
+        title:
+          sourceCategory === 'slides'
+            ? `Blocco Slide ${chunkIdx} (${startP}–${endP})`
+            : `Unità Tematica ${chunkIdx} (pp. ${startP}–${endP})`,
         startPage: startP,
         endPage: endP,
       });
+      cursor = endIdx + 1;
       chunkIdx++;
     }
   } else {
-    sections.push({
+    const startP = activePages[0] ?? 1;
+    const endP = activePages[activePages.length - 1] ?? totalPages;
+    rawSections.push({
       id: 'sec_1',
-      title: `Documento completo (${unitLabel} 1–${totalPages})`,
-      startPage: 1,
-      endPage: totalPages,
+      title:
+        sourceCategory === 'slides'
+          ? `Raccolta Slide (${startP}–${endP})`
+          : `Documento selezionato (pp. ${startP}–${endP})`,
+      startPage: startP,
+      endPage: endP,
     });
   }
 
-  return sections;
+  return {
+    sections: rawSections,
+    skippedPages,
+  };
 }
 
 function estimateDataUrlBytes(dataUrl: string): number {
@@ -546,14 +759,44 @@ function estimateDataUrlBytes(dataUrl: string): number {
   return Math.ceil((base64Len * 3) / 4);
 }
 
-function encodeCanvasForVision(canvas: HTMLCanvasElement, initialQuality: number): string {
-  const qualities = [initialQuality, 0.66, 0.54, 0.42];
+function encodeCanvasWithLimit(
+  canvas: HTMLCanvasElement,
+  initialQuality: number,
+  maxBytes: number
+): string {
+  const qualities = [initialQuality, 0.62, 0.5, 0.4, 0.32];
   let out = canvas.toDataURL('image/jpeg', initialQuality);
   for (let i = 1; i < qualities.length; i++) {
-    if (estimateDataUrlBytes(out) <= VISION_MAX_BYTES) break;
+    if (estimateDataUrlBytes(out) <= maxBytes) break;
     out = canvas.toDataURL('image/jpeg', qualities[i]);
   }
   return out;
+}
+
+function encodeCanvasForVision(canvas: HTMLCanvasElement, initialQuality: number): string {
+  return encodeCanvasWithLimit(canvas, initialQuality, VISION_MAX_BYTES);
+}
+
+async function renderPdfPageSampleForTitle(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  pageNum: number
+): Promise<string> {
+  const clampedPage = Math.max(1, Math.min(pdf.numPages, pageNum));
+  const page = await pdf.getPage(clampedPage);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const scale = Math.min(1.4, 860 / Math.max(1, baseViewport.width));
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvas, viewport }).promise;
+  return encodeCanvasWithLimit(canvas, 0.62, TITLE_SAMPLE_MAX_BYTES);
 }
 
 export async function renderPdfPageThumbnail(
@@ -648,7 +891,8 @@ export async function inspectFileToStoredDocument(
   file: File,
   examId: string,
   sourceCategory: SourceCategory,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  examName = 'Esame Universitario'
 ): Promise<StoredDocument> {
   const fileType = detectFileType(file.name);
   if (!fileType) {
@@ -673,8 +917,14 @@ export async function inspectFileToStoredDocument(
       throw new Error('Il file PDF non contiene pagine leggibili.');
     }
 
-    onProgress?.(60);
-    const sections = await buildPdfSections(pdf, totalPages, sourceCategory, onProgress);
+    onProgress?.(55);
+    const { sections, skippedPages } = await buildPdfSections(
+      pdf,
+      totalPages,
+      sourceCategory,
+      examName,
+      onProgress
+    );
     await loadingTask.destroy();
     onProgress?.(100);
 
@@ -687,6 +937,7 @@ export async function inspectFileToStoredDocument(
       sizeBytes: file.size,
       totalPages,
       sections,
+      skippedPages,
       blob: file,
       createdAt,
     };
@@ -695,6 +946,17 @@ export async function inspectFileToStoredDocument(
   if (fileType === 'image') {
     onProgress?.(35);
     const previewDataUrl = await compressImageForVision(file, 1400, 0.78);
+    let semanticTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Appunti fotografati';
+    try {
+      const compactSample = await compressImageForVision(file, 860, 0.62);
+      const inferred = await inferHandwrittenTopicTitles(
+        [{ id: 'img_1', image: compactSample }],
+        examName
+      );
+      if (inferred['img_1']) semanticTitle = inferred['img_1'];
+    } catch {
+      // Fallback al nome file pulito
+    }
     onProgress?.(100);
     return {
       id,
@@ -707,7 +969,7 @@ export async function inspectFileToStoredDocument(
       sections: [
         {
           id: 'sec_1',
-          title: 'Pagina 1',
+          title: semanticTitle,
           startPage: 1,
           endPage: 1,
         },
@@ -753,13 +1015,18 @@ export async function inspectFileToStoredDocument(
     sourceCategory,
     sizeBytes: file.size,
     totalPages,
-    sections: rawSections.map((s) => ({
-      id: s.id,
-      title: s.title,
-      startPage: s.startPage,
-      endPage: s.endPage,
-      charCount: s.charCount,
-    })),
+    sections: rawSections.map((s) => {
+      const slice = cleanedText.slice(s._startChar, s._endChar).trim();
+      const excluded = isJunkTitle(s.title) || slice.replace(/\s+/g, '').length < 45;
+      return {
+        id: s.id,
+        title: s.title,
+        startPage: s.startPage,
+        endPage: s.endPage,
+        charCount: s.charCount,
+        excludedByDefault: excluded || undefined,
+      };
+    }),
     rawText: cleanedText,
     createdAt,
   };

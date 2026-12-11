@@ -187,7 +187,8 @@ export const ExamWizardView: React.FC = () => {
           (pct) => {
             const overall = Math.round(((i + pct / 100) / fileArray.length) * 100);
             setParseProgress(overall);
-          }
+          },
+          examName || 'Esame Universitario'
         );
         createdDocs.push(doc);
       }
@@ -210,8 +211,10 @@ export const ExamWizardView: React.FC = () => {
 
     const generated: DraftUnit[] = [];
     for (const doc of uploadedDocs) {
-      if (doc.sections && doc.sections.length > 0) {
-        doc.sections.slice(0, 20).forEach((sec) => {
+      const usefulSections = (doc.sections || []).filter((sec) => !sec.excludedByDefault);
+      const sourceSections = usefulSections.length > 0 ? usefulSections : doc.sections || [];
+      if (sourceSections.length > 0) {
+        sourceSections.slice(0, 20).forEach((sec) => {
           const span = Math.max(1, sec.endPage - sec.startPage + 1);
           generated.push({
             id: `unit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,

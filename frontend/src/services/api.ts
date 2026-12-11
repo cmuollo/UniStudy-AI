@@ -149,6 +149,37 @@ export async function ocrHandwrittenPages(images: string[], examName: string): P
   return extracted.trim();
 }
 
+export async function inferHandwrittenTopicTitles(
+  samples: { id: string; image: string }[],
+  examName = 'Esame Universitario'
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  if (!samples || samples.length === 0) return result;
+
+  for (let i = 0; i < samples.length; i += 8) {
+    const batch = samples.slice(i, i + 8);
+    try {
+      const response = await fetch(`${API_BASE}/infer-topic-title`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ samples: batch, examName }),
+      });
+      if (!response.ok) continue;
+      const data = (await response.json()) as {
+        titles?: { id: string; title: string }[];
+      };
+      for (const item of data.titles || []) {
+        if (item.id && item.title) {
+          result[item.id] = item.title.trim();
+        }
+      }
+    } catch {
+      // Fallback silenzioso ai titoli locali se offline
+    }
+  }
+  return result;
+}
+
 export interface IngestParams {
   title: string;
   examId: string;
