@@ -1,5 +1,4 @@
 import {
-  ClozeItem,
   DifficultyLevel,
   Flashcard,
   GuidedLesson,
@@ -7,6 +6,7 @@ import {
   LessonMode,
   Material,
   OralQuestion,
+  QuizQuestion,
 } from '../types';
 
 export const API_BASE: string =
@@ -196,6 +196,7 @@ export interface IngestParams {
   difficultyLevel?: DifficultyLevel;
   lessonMode?: LessonMode;
   studentName?: string;
+  targetGrade?: string;
 }
 
 export async function ingestMaterial(params: IngestParams): Promise<Material> {
@@ -217,6 +218,7 @@ export async function ingestMaterial(params: IngestParams): Promise<Material> {
   if (params.difficultyLevel) formData.append('difficultyLevel', params.difficultyLevel);
   if (params.lessonMode) formData.append('lessonMode', params.lessonMode);
   if (params.studentName) formData.append('studentName', params.studentName);
+  if (params.targetGrade) formData.append('targetGrade', params.targetGrade);
 
   let response: Response;
   try {
@@ -238,10 +240,26 @@ export async function ingestMaterial(params: IngestParams): Promise<Material> {
   }
 
   const data = await response.json();
+  const rawLesson = data.guidedLesson;
+  const guidedLesson: GuidedLesson | undefined =
+    rawLesson && typeof rawLesson === 'object' && rawLesson.title
+      ? {
+          title: rawLesson.title,
+          intro: rawLesson.intro || '',
+          estimatedMinutes: rawLesson.estimatedMinutes ?? 8,
+          keyConcepts: rawLesson.keyConcepts || [],
+          workedExample: rawLesson.workedExample || '',
+          commonPitfalls: rawLesson.commonPitfalls || [],
+          examTips: rawLesson.examTips || [],
+          generatedAt: Date.now(),
+        }
+      : undefined;
+
   return {
     ...data,
     id: data.id || `mat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     examId: params.examId,
+    guidedLesson,
     lessonMode: params.lessonMode ?? data.lessonMode,
     difficultyLevel: params.difficultyLevel ?? data.difficultyLevel,
     createdAt: Date.now(),
@@ -380,7 +398,7 @@ export async function generatePracticeExtras(params: {
   difficultyLevel?: DifficultyLevel;
   lessonMode?: LessonMode;
   studentName?: string;
-}): Promise<{ clozeItems: ClozeItem[]; oralQuestions: OralQuestion[] }> {
+}): Promise<{ oralQuestions: OralQuestion[] }> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/generate-practice`, {
@@ -389,20 +407,53 @@ export async function generatePracticeExtras(params: {
       body: JSON.stringify(params),
     });
   } catch {
-    throw new Error('Impossibile contattare il servizio per generare gli esercizi.');
+    throw new Error('Impossibile contattare il servizio per generare le domande.');
   }
 
   if (!response.ok) {
     throw new Error(
       await parseErrorMessage(
         response,
-        'Impossibile generare esercizi di completamento e domande orali.'
+        'Impossibile generare le domande orali.'
       )
     );
   }
 
   return (await response.json()) as {
-    clozeItems: ClozeItem[];
     oralQuestions: OralQuestion[];
   };
+}
+
+export async function generateExtraQuiz(params: {
+  title: string;
+  content: string;
+  examName?: string;
+  difficultyLevel?: DifficultyLevel;
+  existingQuestions?: string[];
+  count?: number;
+}): Promise<QuizQuestion[]> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/generate-quiz`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  } catch {
+    throw new Error('Impossibile contattare il servizio per generare nuove domande quiz.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      await parseErrorMessage(response, 'Generazione di nuove domande quiz non riuscita.')
+    );
+  }
+
+  const data = (await response.json()) as { quiz?: QuizQuestion[] };
+  return (data.quiz || [])
+    .filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 2)
+    .map((q, idx) => ({
+      ...q,
+      id: `q_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+    }));
 }

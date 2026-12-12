@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 import { useApp } from '../../../context/AppContext';
+import { persistStudentNameCloud } from '../../../db/db';
 import { SparklesIcon, ArrowRight01Icon } from '@/components/ui/icons';
 
 export const OnboardingView: React.FC = () => {
   const { studentName, updateStudentName, navigateTo } = useApp();
   const [name, setName] = useState(studentName || '');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = name.trim();
     if (!cleaned) return;
+    await persistStudentNameCloud(cleaned);
     updateStudentName(cleaned);
     navigateTo('wizard');
   };

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { getDB } from '../../../db/db';
+import { getAllCardStates } from '../../../db/db';
 import { CardState, Concept } from '../../../types';
 import {
   FireIcon,
@@ -34,8 +34,7 @@ export const ProgressView: React.FC = () => {
   const computeMasteries = async () => {
     try {
       const tempMasteries: ConceptMastery[] = [];
-      const indexedDB = await getDB();
-      const allStates: CardState[] = await indexedDB.getAll('card_state');
+      const allStates: CardState[] = await getAllCardStates();
 
       const targetMaterials =
         filterScope === 'active' && activeExam
@@ -79,9 +78,7 @@ export const ProgressView: React.FC = () => {
     const chartData = [];
     const now = new Date();
     const totalActivity =
-      stats.totalCardsReviewed +
-      (stats.totalOralReviews ?? 0) +
-      (stats.totalClozeCompleted ?? 0);
+      stats.totalCardsReviewed + (stats.totalOralReviews ?? 0);
     const basePattern = [8, 12, 6, 15, 18, 10, 7];
     const totalCoeff = basePattern.reduce((a, b) => a + b, 0);
 
@@ -111,7 +108,7 @@ export const ProgressView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full select-none space-y-5">
+    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full min-w-0 overflow-x-clip select-none space-y-5">
       <div>
         <h2 className="font-heading font-extrabold text-2xl text-foreground mb-1 tracking-tight">
           Analisi dei Progressi
@@ -165,18 +162,6 @@ export const ProgressView: React.FC = () => {
             <span className="block text-[11px] text-muted-foreground font-semibold">Orali</span>
             <span className="text-base font-black text-foreground">
               {stats.totalOralReviews ?? 0} risposte
-            </span>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-3xl bg-card border border-border/40 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <Notebook02Icon size={20} />
-          </div>
-          <div>
-            <span className="block text-[11px] text-muted-foreground font-semibold">Completamenti</span>
-            <span className="text-base font-black text-foreground">
-              {stats.totalClozeCompleted ?? 0} esercizi
             </span>
           </div>
         </div>

@@ -21,7 +21,6 @@ export const AppHeader: React.FC = () => {
     'tutor',
     'flashcards',
     'quiz',
-    'cloze',
     'oral',
     'boss',
     'settings',
@@ -62,8 +61,6 @@ export const AppHeader: React.FC = () => {
         return 'Flashcard';
       case 'quiz':
         return 'Quiz Rapido';
-      case 'cloze':
-        return 'Completamento';
       case 'oral':
         return 'Simulazione Orale';
       case 'boss':

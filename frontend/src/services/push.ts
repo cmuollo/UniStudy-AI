@@ -7,7 +7,6 @@ export interface PushSyncMeta {
   materialId?: string;
   todayChapter?: string;
   todayPages?: number;
-  syncPin?: string;
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {

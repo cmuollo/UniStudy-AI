@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { getStudentName, incrementFocusSessions, updateMaterial } from '../../../db/db';
 import { syncPushMetadata } from '../../../services/push';
-import { getOrCreateSyncPin } from '../../../services/sync';
 import { Material } from '../../../types';
 import {
   Calendar01Icon,
@@ -139,7 +138,6 @@ export const PlannerView: React.FC = () => {
       materialId: plan.nextChapter?.id,
       todayChapter: plan.nextChapter?.title || 'Ripasso rapido',
       todayPages: plan.pagesPerDay || 10,
-      syncPin: getOrCreateSyncPin(),
     });
   }, [activeExam?.id, plan.nextChapter?.id, plan.pagesPerDay]);
 
@@ -152,7 +150,7 @@ export const PlannerView: React.FC = () => {
   const ss = String(secondsLeft % 60).padStart(2, '0');
 
   return (
-    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full space-y-5">
+    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full min-w-0 overflow-x-clip space-y-5">
       {/* SELETTORE ESAME */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         {exams.map((ex) => {

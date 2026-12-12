@@ -13,6 +13,7 @@
     "@fontsource-variable/merriweather": "^5.2.6",
     "@hugeicons/core-free-icons": "^4.1.4",
     "@hugeicons/react": "^1.1.6",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

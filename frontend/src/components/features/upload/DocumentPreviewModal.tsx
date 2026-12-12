@@ -1,51 +1,38 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { DocumentSection, LessonMode, StoredDocument } from '../../../types';
+import { DocumentSection, StoredDocument } from '../../../types';
 import {
+  buildTenPageBookUnits,
+  countUsefulDocumentPages,
   getDocumentSectionText,
   renderPdfPageThumbnail,
 } from '../../../services/clientParser';
 import { MixedTextRenderer } from '../../ui/MathRenderer';
 import {
-  BookOpen01Icon,
   Cancel01Icon,
-  CircleAlertIcon,
   LayersIcon,
-  SparklesIcon,
-  Tick01Icon,
-  ZapIcon,
 } from '@/components/ui/icons';
-
-export interface DocumentPreviewSelection {
-  pages?: number[];
-  sectionIds?: string[];
-  lessonMode: LessonMode;
-  title: string;
-}
 
 interface DocumentPreviewModalProps {
   doc: StoredDocument;
   onClose: () => void;
-  onConfirmSelection: (selection: DocumentPreviewSelection) => void;
 }
 
 interface PdfPageThumbProps {
   blob: Blob;
   pageNum: number;
-  selected: boolean;
+  isSkipped: boolean;
   cachedSrc?: string;
   onCached: (pageNum: number, dataUrl: string) => void;
-  onToggle: (pageNum: number) => void;
 }
 
 const PdfPageThumb: React.FC<PdfPageThumbProps> = ({
   blob,
   pageNum,
-  selected,
+  isSkipped,
   cachedSrc,
   onCached,
-  onToggle,
 }) => {
-  const cardRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -85,14 +72,12 @@ const PdfPageThumb: React.FC<PdfPageThumbProps> = ({
   }, [visible, blob, pageNum, cachedSrc, failed, onCached]);
 
   return (
-    <button
+    <div
       ref={cardRef}
-      type="button"
-      onClick={() => onToggle(pageNum)}
-      className={`group relative rounded-2xl border-2 p-1.5 text-left transition-all cursor-pointer flex flex-col ${
-        selected
-          ? 'border-blue-600 bg-blue-500/10 shadow-sm'
-          : 'border-border/60 bg-card hover:border-blue-400/60'
+      className={`relative rounded-2xl border p-1.5 text-left flex flex-col ${
+        isSkipped
+          ? 'border-border/40 bg-muted/40 opacity-65'
+          : 'border-border/60 bg-card'
       }`}
     >
       <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center">
@@ -115,72 +100,30 @@ const PdfPageThumb: React.FC<PdfPageThumbProps> = ({
           </div>
         )}
 
-        <div
-          className={`absolute top-1.5 right-1.5 w-5 h-5 rounded-md flex items-center justify-center border transition-all ${
-            selected
-              ? 'bg-blue-600 border-blue-600 text-white'
-              : 'bg-white/90 dark:bg-slate-900/90 border-slate-300 dark:border-slate-600 text-transparent group-hover:border-blue-400'
-          }`}
-        >
-          <Tick01Icon size={12} />
-        </div>
+        {isSkipped && (
+          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/90 text-white text-[9px] font-bold">
+            Esclusa
+          </span>
+        )}
       </div>
 
-      <span
-        className={`mt-1.5 text-center text-[11px] font-bold ${
-          selected ? 'text-blue-700 dark:text-blue-300' : 'text-muted-foreground'
-        }`}
-      >
+      <span className="mt-1.5 text-center text-[11px] font-bold text-muted-foreground">
         Pag. {pageNum}
       </span>
-    </button>
+    </div>
   );
 };
 
 export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   doc,
   onClose,
-  onConfirmSelection,
 }) => {
-  const baseDocTitle = useMemo(() => doc.name.replace(/\.[^/.]+$/, ''), [doc.name]);
-
   const skippedSet = useMemo(() => new Set(doc.skippedPages || []), [doc.skippedPages]);
-
-  const [selectedPages, setSelectedPages] = useState<number[]>(() => {
-    if (doc.fileType !== 'pdf') return [];
-    const skip = new Set(doc.skippedPages || []);
-    const firstSec = doc.sections.find((s) => !s.excludedByDefault) || doc.sections[0];
-    if (firstSec) {
-      const end = Math.min(firstSec.endPage, firstSec.startPage + 14);
-      const list: number[] = [];
-      for (let p = firstSec.startPage; p <= end; p++) {
-        if (!skip.has(p)) list.push(p);
-      }
-      if (list.length > 0) return list;
-    }
-    const maxDefault = Math.min(doc.totalPages, 10);
-    const out: number[] = [];
-    for (let p = 1; p <= maxDefault; p++) {
-      if (!skip.has(p)) out.push(p);
-    }
-    return out.length > 0 ? out : [1];
-  });
-
-  const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>(() => {
-    if (doc.fileType === 'pdf' || doc.fileType === 'image') return [];
-    const firstUseful = doc.sections.find((s) => !s.excludedByDefault) || doc.sections[0];
-    return firstUseful ? [firstUseful.id] : [];
-  });
-
-  const [lessonMode, setLessonMode] = useState<LessonMode>('full');
-  const [title, setTitle] = useState<string>(() => {
-    const firstUseful = doc.sections.find((s) => !s.excludedByDefault) || doc.sections[0];
-    if (firstUseful && doc.sections.length > 1) {
-      return firstUseful.title;
-    }
-    return baseDocTitle;
-  });
-  const [titleEdited, setTitleEdited] = useState(false);
+  const plannedUnitsCount = useMemo(
+    () => (doc.fileType === 'image' ? 1 : buildTenPageBookUnits(doc, 10).length),
+    [doc]
+  );
+  const usefulPagesCount = useMemo(() => countUsefulDocumentPages(doc), [doc]);
 
   const [thumbCache, setThumbCache] = useState<Record<number, string>>({});
   const THUMBS_PER_PAGE = 24;
@@ -189,6 +132,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     const startP = firstUseful?.startPage ?? 1;
     return Math.floor((startP - 1) / THUMBS_PER_PAGE) * THUMBS_PER_PAGE + 1;
   });
+  const [activeJumpId, setActiveJumpId] = useState<string | null>(null);
 
   const handleCachedThumb = useMemo(
     () => (pageNum: number, dataUrl: string) => {
@@ -198,7 +142,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         if (keys.length < 36) {
           return { ...prev, [pageNum]: dataUrl };
         }
-        // Evict oldest cached thumbnails to protect iOS Safari memory
         const trimmed: Record<number, string> = {};
         const keepKeys = keys.slice(keys.length - 35);
         for (const k of keepKeys) {
@@ -212,65 +155,11 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     []
   );
 
-  const selectedPageSet = useMemo(() => new Set(selectedPages), [selectedPages]);
-
-  const togglePage = (pageNum: number) => {
-    setSelectedPages((prev) => {
-      const exists = prev.includes(pageNum);
-      const next = exists ? prev.filter((p) => p !== pageNum) : [...prev, pageNum];
-      return next.sort((a, b) => a - b);
-    });
-  };
-
-  const isSectionSelected = (sec: DocumentSection): boolean => {
-    for (let p = sec.startPage; p <= sec.endPage; p++) {
-      if (!selectedPageSet.has(p)) return false;
-    }
-    return sec.endPage >= sec.startPage;
-  };
-
-  const togglePdfSection = (sec: DocumentSection) => {
-    const allIn = isSectionSelected(sec);
-    setSelectedPages((prev) => {
-      const set = new Set(prev);
-      for (let p = sec.startPage; p <= sec.endPage; p++) {
-        if (allIn) set.delete(p);
-        else set.add(p);
-      }
-      return Array.from(set).sort((a, b) => a - b);
-    });
-    if (!allIn && !titleEdited) {
-      setTitle(sec.title);
-    }
+  const jumpToSection = (sec: DocumentSection) => {
+    setActiveJumpId(sec.id);
     setThumbWindowStart(
       Math.floor((Math.max(1, sec.startPage) - 1) / THUMBS_PER_PAGE) * THUMBS_PER_PAGE + 1
     );
-  };
-
-  const selectAllPdfPages = () => {
-    const all: number[] = [];
-    for (let p = 1; p <= doc.totalPages; p++) {
-      if (!skippedSet.has(p)) all.push(p);
-    }
-    setSelectedPages(
-      all.length > 0 ? all : Array.from({ length: doc.totalPages }, (_, i) => i + 1)
-    );
-    if (!titleEdited) setTitle(baseDocTitle);
-  };
-
-  const clearPdfPages = () => {
-    setSelectedPages([]);
-  };
-
-  const toggleTextSection = (sec: DocumentSection) => {
-    setSelectedSectionIds((prev) => {
-      const exists = prev.includes(sec.id);
-      const next = exists ? prev.filter((id) => id !== sec.id) : [...prev, sec.id];
-      if (!exists && !titleEdited && next.length === 1) {
-        setTitle(sec.title);
-      }
-      return next;
-    });
   };
 
   const sectionSnippets = useMemo(() => {
@@ -283,7 +172,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         map[sec.id] = flat;
       } else {
         let cut = flat.slice(0, 220);
-        // Evita di tagliare a metà una formula $...$ o $$...$$
         const dollarCount = (cut.match(/(?<!\\)\$/g) || []).length;
         if (dollarCount % 2 === 1) {
           const lastDollar = cut.lastIndexOf('$');
@@ -295,37 +183,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     return map;
   }, [doc]);
 
-  const canConfirm = useMemo(() => {
-    if (!title.trim()) return false;
-    if (doc.fileType === 'pdf') return selectedPages.length > 0;
-    if (doc.fileType === 'image') return true;
-    return selectedSectionIds.length > 0;
-  }, [title, doc.fileType, selectedPages.length, selectedSectionIds.length]);
-
-  const handleConfirm = () => {
-    if (!canConfirm) return;
-    if (doc.fileType === 'pdf') {
-      onConfirmSelection({
-        pages: selectedPages,
-        lessonMode,
-        title: title.trim(),
-      });
-    } else if (doc.fileType === 'image') {
-      onConfirmSelection({
-        pages: [1],
-        sectionIds: ['sec_1'],
-        lessonMode,
-        title: title.trim(),
-      });
-    } else {
-      onConfirmSelection({
-        sectionIds: selectedSectionIds,
-        lessonMode,
-        title: title.trim(),
-      });
-    }
-  };
-
   const allPdfPagesArray = useMemo(() => {
     if (doc.fileType !== 'pdf') return [];
     return Array.from({ length: doc.totalPages }, (_, i) => i + 1);
@@ -335,14 +192,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:p-4 font-sans">
       <div className="w-full max-w-3xl max-h-[92vh] bg-background border border-border/60 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-border/40 flex items-center justify-between gap-3 bg-card">
+        <div className="px-4 sm:px-5 py-4 border-b border-border/40 flex items-center justify-between gap-3 bg-card">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase bg-blue-500/10 text-blue-600 dark:text-blue-400">
                 {doc.fileType}
               </span>
               <span className="text-xs font-semibold text-muted-foreground">
-                {doc.totalPages} {doc.totalPages === 1 ? 'pagina' : 'pagine'}
+                {doc.totalPages} {doc.totalPages === 1 ? 'pagina' : 'pagine'} · {usefulPagesCount} utili
               </span>
             </div>
             <h3 className="font-heading font-extrabold text-base sm:text-lg text-foreground truncate mt-0.5">
@@ -360,116 +217,24 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Titolo lezione + Modalità */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="preview-lesson-title"
-                className="text-xs font-bold text-foreground block"
-              >
-                Titolo della lezione
-              </label>
-              <input
-                id="preview-lesson-title"
-                type="text"
-                value={title}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  setTitleEdited(true);
-                }}
-                placeholder="es. Cap. 3 · Equazioni Differenziali"
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-border bg-card text-sm font-semibold text-foreground focus:outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="text-xs font-bold text-foreground block">
-                Formato della lezione
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setLessonMode('mini')}
-                  className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                    lessonMode === 'mini'
-                      ? 'border-amber-500 bg-amber-500/10 text-foreground'
-                      : 'border-border/60 bg-card text-muted-foreground hover:border-border'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                    <ZapIcon
-                      size={14}
-                      className={lessonMode === 'mini' ? 'text-amber-500' : ''}
-                    />
-                    <span>Minilezione</span>
-                  </div>
-                  <span className="text-[10px] opacity-80 block mt-0.5">
-                    Sintesi rapida (~5 min)
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setLessonMode('full')}
-                  className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                    lessonMode === 'full'
-                      ? 'border-blue-600 bg-blue-500/10 text-foreground'
-                      : 'border-border/60 bg-card text-muted-foreground hover:border-border'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                    <BookOpen01Icon
-                      size={14}
-                      className={lessonMode === 'full' ? 'text-blue-600 dark:text-blue-400' : ''}
-                    />
-                    <span>Completa</span>
-                  </div>
-                  <span className="text-[10px] opacity-80 block mt-0.5">
-                    Studio approfondito
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Contenuto specifico per tipo file */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
           {doc.fileType === 'pdf' && doc.blob && (
             <div className="space-y-4">
               {doc.sections.length > 0 && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <LayersIcon size={14} className="text-blue-600 dark:text-blue-400" />
-                      Selezione rapida per capitolo o blocco
-                    </span>
-                    <div className="flex items-center gap-2 text-[11px] font-bold">
-                      <button
-                        type="button"
-                        onClick={selectAllPdfPages}
-                        className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                      >
-                        Tutte
-                      </button>
-                      <span className="text-border">·</span>
-                      <button
-                        type="button"
-                        onClick={clearPdfPages}
-                        className="text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        Nessuna
-                      </button>
-                    </div>
-                  </div>
+                  <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <LayersIcon size={14} className="text-blue-600 dark:text-blue-400" />
+                    Vai rapidamente a un capitolo o blocco
+                  </span>
 
-                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
                     {doc.sections.map((sec) => {
-                      const active = isSectionSelected(sec);
+                      const active = activeJumpId === sec.id;
                       return (
                         <button
                           key={sec.id}
                           type="button"
-                          onClick={() => togglePdfSection(sec)}
+                          onClick={() => jumpToSection(sec)}
                           className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                             active
                               ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
@@ -481,7 +246,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                           </span>
                           {sec.excludedByDefault && (
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-bold">
-                              Scartata
+                              Preliminare
                             </span>
                           )}
                           <span
@@ -502,16 +267,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 </div>
               )}
 
-              {selectedPages.length > (doc.sourceCategory === 'handwritten' ? 12 : 35) && (
-                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2">
-                  <CircleAlertIcon size={15} className="shrink-0 mt-0.5 text-amber-500" />
-                  <span>
-                    Hai selezionato {selectedPages.length} pagine: per lezioni più chiare e dettagliate conviene lavorare su blocchi da{' '}
-                    {doc.sourceCategory === 'handwritten' ? '4–10' : '15–30'} pagine alla volta.
-                  </span>
-                </div>
-              )}
-
               {doc.totalPages > THUMBS_PER_PAGE && (
                 <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-muted/60 border border-border text-xs">
                   <button
@@ -525,7 +280,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                     Precedenti
                   </button>
                   <span className="font-bold text-muted-foreground">
-                    Anteprima pp. {thumbWindowStart}–
+                    Pagine {thumbWindowStart}–
                     {Math.min(doc.totalPages, thumbWindowStart + THUMBS_PER_PAGE - 1)} di{' '}
                     {doc.totalPages}
                   </span>
@@ -552,10 +307,9 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                       key={pageNum}
                       blob={doc.blob!}
                       pageNum={pageNum}
-                      selected={selectedPageSet.has(pageNum)}
+                      isSkipped={skippedSet.has(pageNum)}
                       cachedSrc={thumbCache[pageNum]}
                       onCached={handleCachedThumb}
-                      onToggle={togglePage}
                     />
                   ))}
               </div>
@@ -564,53 +318,18 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
           {doc.fileType !== 'pdf' && doc.fileType !== 'image' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground">
-                  Seleziona le sezioni da includere ({doc.sections.length})
-                </span>
-                <div className="flex items-center gap-2 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSectionIds(doc.sections.map((s) => s.id))}
-                    className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                  >
-                    Tutte
-                  </button>
-                  <span className="text-border">·</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSectionIds([])}
-                    className="text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    Nessuna
-                  </button>
-                </div>
-              </div>
+              <span className="text-xs font-bold text-foreground block">
+                Sezioni rilevate nel file ({doc.sections.length})
+              </span>
 
               <div className="space-y-2">
                 {doc.sections.map((sec) => {
-                  const active = selectedSectionIds.includes(sec.id);
                   const snippet = sectionSnippets[sec.id];
                   return (
-                    <button
+                    <div
                       key={sec.id}
-                      type="button"
-                      onClick={() => toggleTextSection(sec)}
-                      className={`w-full text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
-                        active
-                          ? 'border-blue-600 bg-blue-500/[0.06]'
-                          : 'border-border/60 bg-card hover:border-blue-400/50'
-                      }`}
+                      className="w-full text-left p-3.5 rounded-2xl border border-border/60 bg-card flex items-start gap-3"
                     >
-                      <div
-                        className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all ${
-                          active
-                            ? 'bg-blue-600 border-blue-600 text-white'
-                            : 'border-border bg-background text-transparent'
-                        }`}
-                      >
-                        <Tick01Icon size={12} />
-                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-extrabold text-foreground truncate">
@@ -619,7 +338,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                           <div className="flex items-center gap-1.5 shrink-0">
                             {sec.excludedByDefault && (
                               <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">
-                                Scartata
+                                Esclusa
                               </span>
                             )}
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
@@ -633,7 +352,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                           </div>
                         )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -657,42 +376,20 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-5 py-4 border-t border-border/40 bg-card flex items-center justify-between gap-3">
-          <div className="text-xs font-bold text-muted-foreground">
-            {doc.fileType === 'pdf' && (
-              <span>
-                {selectedPages.length}{' '}
-                {selectedPages.length === 1 ? 'pagina selezionata' : 'pagine selezionate'}
-              </span>
-            )}
-            {doc.fileType !== 'pdf' && doc.fileType !== 'image' && (
-              <span>
-                {selectedSectionIds.length}{' '}
-                {selectedSectionIds.length === 1 ? 'sezione selezionata' : 'sezioni selezionate'}
-              </span>
-            )}
-            {doc.fileType === 'image' && <span>1 pagina selezionata</span>}
-          </div>
+        {/* Footer puramente informativo */}
+        <div className="px-4 sm:px-5 py-4 border-t border-border/40 bg-card flex items-center justify-between gap-3">
+          <span className="text-xs font-bold text-muted-foreground">
+            {plannedUnitsCount}{' '}
+            {plannedUnitsCount === 1 ? 'livello previsto' : 'livelli previsti'} nel percorso
+          </span>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 rounded-2xl border border-border/70 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
-            >
-              Annulla
-            </button>
-            <button
-              type="button"
-              disabled={!canConfirm}
-              onClick={handleConfirm}
-              className="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <SparklesIcon size={15} />
-              Genera lezione
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+          >
+            Chiudi anteprima
+          </button>
         </div>
       </div>
     </div>

@@ -14,16 +14,38 @@ import { LessonView } from './components/features/lesson/LessonView';
 import { TutorView } from './components/features/tutor/TutorView';
 import { FlashcardsView } from './components/features/flashcards/FlashcardsView';
 import { QuizView } from './components/features/quiz/QuizView';
-import { ClozeView } from './components/features/cloze/ClozeView';
 import { OralSimView } from './components/features/oral/OralSimView';
 import { BossModeView } from './components/features/boss/BossModeView';
 import { ProgressView } from './components/features/progress/ProgressView';
 import { SettingsView } from './components/features/settings/SettingsView';
 import { CardEditorView } from './components/features/flashcards/CardEditorView';
+import { AuthView } from './components/features/auth/AuthView';
+import { Brain02Icon } from './components/ui/icons';
 import './App.css';
 
 const MainAppContent: React.FC = () => {
-  const { currentScreen } = useApp();
+  const { currentScreen, authUser, authLoading, passwordRecoveryMode } = useApp();
+
+  if (authLoading) {
+    return (
+      <div className="safe-layout items-center justify-center p-6 text-center select-none">
+        <div className="w-16 h-16 rounded-3xl bg-blue-500/10 border border-blue-500/25 text-blue-500 flex items-center justify-center mb-4 animate-pulse">
+          <Brain02Icon size={32} />
+        </div>
+        <p className="text-sm font-bold text-foreground">Caricamento account...</p>
+      </div>
+    );
+  }
+
+  if (!authUser || passwordRecoveryMode) {
+    return (
+      <div className="safe-layout !pb-0">
+        <main className="flex-grow flex flex-col min-h-0">
+          <AuthView />
+        </main>
+      </div>
+    );
+  }
 
   const renderActiveScreen = () => {
     switch (currentScreen) {
@@ -55,8 +77,6 @@ const MainAppContent: React.FC = () => {
         return <FlashcardsView />;
       case 'quiz':
         return <QuizView />;
-      case 'cloze':
-        return <ClozeView />;
       case 'oral':
         return <OralSimView />;
       case 'boss':
@@ -72,7 +92,6 @@ const MainAppContent: React.FC = () => {
     'onboarding',
     'flashcards',
     'quiz',
-    'cloze',
     'oral',
     'boss',
     'card-editor',

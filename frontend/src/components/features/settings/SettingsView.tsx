@@ -22,12 +22,13 @@ import {
   Help02Icon,
   ArrowLeft01Icon,
   CircleAlertIcon,
-  SparklesIcon,
   Tick01Icon,
 } from '@/components/ui/icons';
 
 export const SettingsView: React.FC = () => {
   const {
+    authUser,
+    signOut,
     theme,
     toggleTheme,
     navigateTo,
@@ -38,18 +39,10 @@ export const SettingsView: React.FC = () => {
     examMaterials,
     studentName,
     updateStudentName,
-    syncPin,
-    lastSyncedAt,
-    syncNow,
-    linkDevicePin,
   } = useApp();
 
   const [username, setUsername] = useState<string>(studentName || '');
-  const [pinInput, setPinInput] = useState<string>('');
-  const [pinCopied, setPinCopied] = useState<boolean>(false);
-  const [syncBusy, setSyncBusy] = useState<boolean>(false);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [syncErr, setSyncErr] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState<boolean>(false);
 
   const [dailyReminder, setDailyReminder] = useState<boolean>(false);
   const [pushBusy, setPushBusy] = useState<boolean>(false);
@@ -93,7 +86,6 @@ export const SettingsView: React.FC = () => {
           materialId: nextMat?.id,
           todayChapter: nextMat?.title || 'Ripasso rapido',
           todayPages: 12,
-          syncPin,
         });
         setDailyReminder(true);
         localStorage.setItem('bilim_daily_reminder', 'true');
@@ -192,48 +184,13 @@ export const SettingsView: React.FC = () => {
 
   const showIOSGuide = isIOSDevice() && !isStandalonePWA();
 
-  const handleCopyPin = async () => {
+  const handleSignOut = async () => {
+    setSigningOut(true);
     try {
-      await navigator.clipboard.writeText(syncPin);
-      setPinCopied(true);
-      setTimeout(() => setPinCopied(false), 1800);
-    } catch {
-      setSyncMsg(`PIN personale: ${syncPin}`);
+      await signOut();
+    } finally {
+      setSigningOut(false);
     }
-  };
-
-  const handleManualSync = async () => {
-    setSyncBusy(true);
-    setSyncMsg(null);
-    setSyncErr(null);
-    const ok = await syncNow();
-    setSyncBusy(false);
-    if (ok) {
-      setSyncMsg('Stato sincronizzato con successo!');
-    } else {
-      setSyncErr('Impossibile sincronizzare adesso. Riprova tra poco.');
-    }
-  };
-
-  const handleLinkPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = pinInput.trim().toUpperCase();
-    if (!cleaned) return;
-    setSyncBusy(true);
-    setSyncMsg(null);
-    setSyncErr(null);
-    const res = await linkDevicePin(cleaned);
-    setSyncBusy(false);
-    if (!res.ok) {
-      setSyncErr('PIN non valido. Inserisci un codice come UNI-4829-K7.');
-      return;
-    }
-    setPinInput('');
-    setSyncMsg(
-      res.found
-        ? 'Dispositivo collegato! Esami e progressi importati con successo.'
-        : 'Nuovo PIN collegato e dati attuali caricati.'
-    );
   };
 
   return (
@@ -268,88 +225,42 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
-      {/* SINCRONIZZAZIONE DISPOSITIVI */}
+      {/* ACCOUNT CLOUD */}
       <div className="p-5 arcade-card space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-black uppercase text-muted-foreground flex items-center gap-1.5">
-            <SparklesIcon size={14} className="text-blue-500" /> Sincronizzazione Dispositivi
+            <Tick01Icon size={14} className="text-emerald-500" /> Account & Cloud
           </h3>
-          {lastSyncedAt > 0 && (
-            <span className="text-[10px] font-semibold text-emerald-500">
-              Aggiornato alle{' '}
-              {new Date(lastSyncedAt).toLocaleTimeString('it-IT', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </span>
-          )}
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+            Sincronizzazione attiva
+          </span>
         </div>
 
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Usa questo PIN personale per ritrovare esami, lezioni, flashcard e progressi tra computer e smartphone senza registrarti.
-        </p>
-
-        <div className="p-3.5 rounded-2xl bg-muted/60 border border-border flex items-center justify-between gap-2">
+        <div className="p-3.5 rounded-2xl bg-muted/60 border border-border flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="block text-[10px] font-bold uppercase text-muted-foreground">
-              Il tuo PIN
+              Email collegata
             </span>
             <span
-              data-testid="sync-pin-display"
-              className="font-mono font-bold text-base tracking-wider text-foreground select-all"
+              data-testid="auth-user-email"
+              className="text-sm font-bold text-foreground truncate block"
             >
-              {syncPin}
+              {authUser?.email || 'Account attivo'}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyPin}
-              className="px-3 py-2 rounded-xl bg-card border border-border text-xs font-bold text-foreground hover:border-blue-500/40 cursor-pointer flex items-center gap-1"
-            >
-              {pinCopied && <Tick01Icon size={13} className="text-emerald-500" />}
-              <span>{pinCopied ? 'Copiato' : 'Copia'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={syncBusy}
-              onClick={handleManualSync}
-              className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer disabled:opacity-40"
-            >
-              {syncBusy ? '...' : 'Sincronizza ora'}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={handleSignOut}
+            className="px-3.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold hover:bg-rose-500/15 cursor-pointer shrink-0 disabled:opacity-40"
+          >
+            {signingOut ? 'Uscita...' : 'Esci'}
+          </button>
         </div>
 
-        <form onSubmit={handleLinkPin} className="space-y-2 pt-1">
-          <label htmlFor="link-sync-pin-input" className="text-xs font-bold text-foreground block">
-            Collega un altro dispositivo con il suo PIN
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              id="link-sync-pin-input"
-              type="text"
-              value={pinInput}
-              onChange={(e) => setPinInput(e.target.value.toUpperCase())}
-              placeholder="es. UNI-4829-K7"
-              className="flex-1 w-full max-w-full min-w-0 box-border px-3.5 py-2.5 rounded-xl border border-border bg-background font-mono text-sm uppercase focus:outline-none focus:border-primary"
-            />
-            <button
-              type="submit"
-              disabled={!pinInput.trim() || syncBusy}
-              className="px-4 py-2.5 arcade-btn text-xs disabled:opacity-40 shrink-0"
-            >
-              Collega dispositivo
-            </button>
-          </div>
-        </form>
-
-        {syncMsg && (
-          <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{syncMsg}</p>
-        )}
-        {syncErr && (
-          <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{syncErr}</p>
-        )}
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
+          Esami, livelli, flashcard SM-2 e punteggi dei quiz sono salvati sul tuo account e sempre disponibili su tutti i tuoi dispositivi.
+        </p>
       </div>
 
       {/* NOTIFICHE WEB PUSH & TEMA */}

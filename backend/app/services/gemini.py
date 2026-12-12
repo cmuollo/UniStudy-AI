@@ -38,18 +38,6 @@ class QuizQuestionSchema(BaseModel):
     explanation: str = Field(description="Spiegazione didattica in italiano: perché è corretta e perché i distrattori sono errati.")
 
 
-class ClozeItemSchema(BaseModel):
-    id: str = Field(description="Identificativo univoco: 'cl_1', 'cl_2', ecc.")
-    statement: str = Field(
-        description="Affermazione tecnica in italiano contenente esattamente un segnaposto {{blank}} su complessità, teoremi, invarianti o formule."
-    )
-    answer: str = Field(description="Risposta esatta attesa al posto di {{blank}} (concisa, es. '2\\log_2(n+1)' o 'O(n \\log n)').")
-    acceptedAnswers: List[str] = Field(description="Varianti equivalenti accettate (es. senza spazi o in forma alternativa).")
-    hint: str = Field(description="Piccolo suggerimento in italiano senza svelare direttamente la risposta.")
-    explanation: str = Field(description="Spiegazione chiara in italiano con formule KaTeX.")
-    concept_id: str = Field(description="ID del concetto associato.")
-
-
 class OralQuestionSchema(BaseModel):
     id: str = Field(description="Identificativo univoco: 'or_1', 'or_2', ecc.")
     question: str = Field(description="Domanda realistica da esame orale universitario italiano (dimostrazione, proprietà, confronto, caso limite).")
@@ -59,26 +47,39 @@ class OralQuestionSchema(BaseModel):
     concept_id: str = Field(description="ID del concetto associato.")
 
 
-class StudyMaterialSchema(BaseModel):
-    title: str = Field(description="Titolo chiaro e accademico del capitolo/materiale in italiano.")
-    summary: str = Field(description="Sintesi incoraggiante e precisa (2-3 frasi) in italiano.")
-    concepts: List[ConceptSchema] = Field(description="Concetti principali estratti dal testo (4-8 concetti).")
-    flashcards: List[FlashcardSchema] = Field(description="6-10 flashcard focalizzate di active recall.")
-    quiz: List[QuizQuestionSchema] = Field(description="Esattamente 5 domande a risposta multipla per verificare la padronanza.")
-    clozeItems: List[ClozeItemSchema] = Field(description="Esattamente 5 esercizi di completamento (Cloze Deletion).")
-    oralQuestions: List[OralQuestionSchema] = Field(description="Esattamente 4 domande realistiche per simulazione esame orale.")
-
-
-class PracticeExtrasSchema(BaseModel):
-    clozeItems: List[ClozeItemSchema] = Field(description="Esattamente 5 esercizi di completamento (Cloze Deletion).")
-    oralQuestions: List[OralQuestionSchema] = Field(description="Esattamente 4 domande realistiche per simulazione esame orale.")
-
-
 class LessonSectionSchema(BaseModel):
     heading: str = Field(description="Titolo chiaro della micro-sezione della lezione.")
     explanation: str = Field(description="Spiegazione passo-passo chiara e rigorosa in italiano (con formule KaTeX).")
     intuition: str = Field(description="Intuizione pratica o analogia concreta per capire il 'perché' dietro la formula.")
     formula: Optional[str] = Field(None, description="Formula chiave in LaTeX puro (senza $), oppure null.")
+
+
+class GuidedLessonContentSchema(BaseModel):
+    title: str = Field(description="Titolo della lezione guidata in italiano.")
+    intro: str = Field(description="Apertura calma, chiara e motivante per orientare lo studente.")
+    estimatedMinutes: int = Field(description="Tempo stimato di lettura attiva in minuti (es. 8-15).")
+    keyConcepts: List[LessonSectionSchema] = Field(description="3-5 blocchi concettuali ordinati dal più intuitivo al più formale.")
+    workedExample: str = Field(description="Esempio pratico svolto o traccia di dimostrazione passo-passo in italiano con KaTeX.")
+    commonPitfalls: List[str] = Field(description="3-5 errori comuni che fanno perdere punti allo scritto o all'orale.")
+    examTips: List[str] = Field(description="2-3 consigli pratici per puntare all'obiettivo voto.")
+
+
+class StudyMaterialSchema(BaseModel):
+    title: str = Field(description="Titolo chiaro e accademico del capitolo/materiale in italiano.")
+    summary: str = Field(description="Sintesi incoraggiante e precisa (2-3 frasi) in italiano.")
+    concepts: List[ConceptSchema] = Field(description="Concetti principali estratti dal testo (4-8 concetti).")
+    guidedLesson: GuidedLessonContentSchema = Field(description="Lezione guidata completa con intuizioni, formule KaTeX, esempio svolto ed errori comuni.")
+    flashcards: List[FlashcardSchema] = Field(description="6-10 flashcard focalizzate di active recall.")
+    quiz: List[QuizQuestionSchema] = Field(description="Da 8 a 10 domande a risposta multipla stile esame scritto universitario.")
+    oralQuestions: List[OralQuestionSchema] = Field(description="Esattamente 4 domande realistiche per simulazione esame orale.")
+
+
+class PracticeExtrasSchema(BaseModel):
+    oralQuestions: List[OralQuestionSchema] = Field(description="Esattamente 4 domande realistiche per simulazione esame orale.")
+
+
+class ExtraQuizSchema(BaseModel):
+    quiz: List[QuizQuestionSchema] = Field(description="Da 8 a 10 nuove domande a risposta multipla distinte da quelle già presenti, calibrate sul livello di difficoltà richiesto.")
 
 
 class GuidedLessonSchema(BaseModel):
@@ -113,8 +114,8 @@ Regole fondamentali:
 2. FORMULE KATEX (OBBLIGATORIO): OGNI simbolo matematico, lettera greca (`$\\alpha$`, `$\\beta$`, `$\\sigma^2$`, `$\\lambda$`), matrice/vettore (`${X}^T$`, `$\\hat{\\beta}$`), pedice/apice, equazione o complessità asintotica (`$\\mathcal{O}(n \\log n)$`) nei campi testuali DEVE essere SEMPRE racchiuso tra `$...$` (inline) o `$$...$$` (blocco display). Non lasciare MAI comandi LaTeX grezzi fuori dai delimitatori `$` e non inserire MAI doppi backslash superflui (usa un singolo backslash LaTeX, es. `\\frac`, `\\beta`, `\\mathcal{O}`). Nel campo `formula` di `concepts` inserisci SOLO la stringa LaTeX pura senza delimitatori `$`.
 3. CONCETTI CHIAVE: Estrai da 4 a 8 concetti fondamentali (teoremi, invarianti, definizioni, algoritmi, stimatori).
 4. FLASHCARD (6–10 carte): Ogni carta deve testare un singolo nodo mentale. Evita domande banali "Cos'è X?"; preferisci meccanismi, condizioni di validità di un teorema, complessità asintotiche e scenari d'esame.
-5. QUIZ (esattamente 5 domande, 4 opzioni ciascuna): Stile esame scritto universitario, con spiegazione dettagliata che chiarisce perché la risposta giusta è corretta e perché i distrattori sono sbagliati.
-6. COMPLETAMENTO / CLOZE (esattamente 5 esercizi): Frasi concise con esattamente un `{{blank}}` mirato a formule chiave, limiti di complessità, invarianti di struttura dati o ipotesi di teoremi.
+5. QUIZ A CROCETTE (8–10 domande, 4 opzioni ciascuna): Stile esame scritto universitario, con spiegazione dettagliata che chiarisce perché la risposta giusta è corretta e perché i distrattori sono sbagliati.
+6. LEZIONE GUIDATA COMPLETA (`guidedLesson`): Prepara una lezione strutturata con introduzione orientativa, 3–5 blocchi concettuali (spiegazione + intuizione pratica + eventuale formula pura), un esempio svolto o traccia di dimostrazione passo-passo, errori comuni allo scritto/orale e consigli pratici d'esame.
 7. SIMULAZIONE ORALE (esattamente 4 domande): Domande realistiche da esame orale italiano (es. "Dimostra...", "Perché vale l'invariante...", "Confronta...") con domanda di approfondimento (`followUp`), punti chiave e risposta ideale ben strutturata.
 8. TONO: Calmo, rigoroso, chiaro e incoraggiante. Non inventare contenuti assenti dal materiale fornito.
 """
@@ -529,16 +530,17 @@ def generate_study_material(
     difficultyLevel: str = "intermedio",
     lessonMode: str = "full",
     studentName: Optional[str] = None,
+    target_grade: str = "28",
 ) -> Dict[str, Any]:
-    """Genera concetti, flashcard, quiz, esercizi cloze e simulazione orale in italiano con Gemini."""
+    """Genera lezione guidata, concetti, flashcard, quiz (8-10 domande) e simulazione orale in italiano con Gemini."""
     client = _get_client()
-    exam_header = f"Esame universitario: {exam_name}\n" if exam_name else ""
+    exam_header = f"Esame universitario: {exam_name} (Obiettivo voto: {target_grade})\n" if exam_name else f"Obiettivo voto: {target_grade}\n"
     personalization = _build_personalization_block(
         difficultyLevel, lessonMode, studentName, context="study"
     )
     prompt = (
         f"{exam_header}"
-        f"Titolo Capitolo/Materiale: {title}\n"
+        f"Titolo Livello/Materiale: {title}\n"
         f"{personalization}\n\n"
         f"Contenuto:\n{text_content}"
     )
@@ -569,7 +571,7 @@ def generate_practice_extras(
     lessonMode: str = "full",
     studentName: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Genera esercizi Cloze e domande di Simulazione Orale per un materiale già esistente."""
+    """Genera domande di Simulazione Orale per un livello già esistente."""
     client = _get_client()
     exam_header = f"Esame universitario: {exam_name}\n" if exam_name else ""
     personalization = _build_personalization_block(
@@ -578,8 +580,8 @@ def generate_practice_extras(
     prompt = (
         f"{exam_header}Capitolo: {title}\n"
         f"{personalization}\n\n"
-        f"Genera esattamente 5 esercizi di completamento ({{{{blank}}}}) e 4 domande di esame orale italiano "
-        f"basati rigorosamente su questo materiale:\n\n{text_content}"
+        f"Genera esattamente 4 domande di esame orale italiano "
+        f"basate rigorosamente su questo materiale:\n\n{text_content}"
     )
 
     response = _generate_content_with_fallback(
@@ -596,6 +598,57 @@ def generate_practice_extras(
 
     if not response.text:
         raise RuntimeError("Risposta vuota ricevuta dall'API Gemini.")
+
+    return normalize_math_in_payload(json.loads(response.text))
+
+
+def generate_extra_quiz(
+    title: str,
+    text_content: str,
+    exam_name: Optional[str] = None,
+    difficultyLevel: str = "intermedio",
+    existing_questions: Optional[List[str]] = None,
+    count: int = 8,
+) -> Dict[str, Any]:
+    """Genera un nuovo set di 8-10 domande a risposta multipla evitando duplicati."""
+    client = _get_client()
+    clamped_count = max(8, min(10, count))
+    existing_block = ""
+    if existing_questions:
+        samples = [q.strip() for q in existing_questions[:40] if q and q.strip()]
+        if samples:
+            existing_block = (
+                "\nDomande già presenti nel livello (NON ripeterle né riformularle in modo banale; crea nuove verifiche su aspetti diversi):\n- "
+                + "\n- ".join(samples)
+            )
+
+    personalization = _build_personalization_block(
+        difficultyLevel, "full", None, context="practice"
+    )
+    prompt = (
+        f"Esame universitario: {exam_name or 'Corso Universitario'}\n"
+        f"Livello/Unità: {title}\n"
+        f"{personalization}\n"
+        f"Genera esattamente {clamped_count} nuove domande a scelta multipla (4 opzioni ciascuna, con spiegazione dettagliata) "
+        f"in italiano con formule KaTeX pulite (`$...$` inline o `$$...$$` display).\n"
+        f"{existing_block}\n\n"
+        f"Materiale di riferimento:\n{text_content}"
+    )
+
+    response = _generate_content_with_fallback(
+        client=client,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ExtraQuizSchema,
+            system_instruction=INGEST_SYSTEM_PROMPT,
+            temperature=0.35,
+        ),
+        disable_thinking=True,
+    )
+
+    if not response.text:
+        raise RuntimeError("Nessuna domanda quiz ricevuta dal servizio AI.")
 
     return normalize_math_in_payload(json.loads(response.text))
 
