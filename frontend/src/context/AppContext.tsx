@@ -1,23 +1,16 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { User } from '@supabase/supabase-js';
 import { Exam, Material, UserStats } from '../types';
 import {
-  applySyncSnapshot,
-  exportSyncSnapshot,
   getExams,
   getMaterials,
   getStudentName,
   getUserStats,
+  loadUserStatsFromCloud,
+  persistActiveExamIdCloud,
   setStudentName as persistStudentName,
 } from '../db/db';
-import {
-  getLastSuccessfulSyncAt,
-  getLocalSyncUpdatedAt,
-  getOrCreateSyncPin,
-  pullSyncFromServer,
-  pushSyncToServer,
-  setLocalSyncUpdatedAt,
-  setSyncPin,
-} from '../services/sync';
+import { isSupabaseConfigured, supabase } from '../services/supabase';
 
 export type ScreenType =
   | 'onboarding'
@@ -42,6 +35,11 @@ export type ScreenType =
 const ACTIVE_EXAM_KEY = 'unistudy_active_exam_id';
 
 interface AppContextProps {
+  authUser: User | null;
+  authLoading: boolean;
+  passwordRecoveryMode: boolean;
+  clearPasswordRecovery: () => void;
+  signOut: () => Promise<void>;
   currentScreen: ScreenType;
   screenHistory: ScreenType[];
   navigateTo: (screen: ScreenType) => void;
@@ -62,10 +60,6 @@ interface AppContextProps {
   toggleTheme: () => void;
   stats: UserStats;
   refreshStats: () => void;
-  syncPin: string;
-  lastSyncedAt: number;
-  syncNow: () => Promise<boolean>;
-  linkDevicePin: (pin: string) => Promise<{ ok: boolean; found: boolean }>;
 }
 
 const AppContext = createContext<AppContextProps | undefined>(undefined);
@@ -92,10 +86,12 @@ const VALID_SCREENS: ScreenType[] = [
 ];
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(false);
+
   const [studentName, setStudentNameState] = useState<string>(() => getStudentName());
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>(() =>
-    getStudentName() ? 'home' : 'onboarding'
-  );
+  const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
   const [screenHistory, setScreenHistory] = useState<ScreenType[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
   const [activeExamId, setActiveExamIdState] = useState<string | null>(() => {
@@ -103,54 +99,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [materials, setMaterials] = useState<Material[]>([]);
   const [activeMaterial, setActiveMaterialState] = useState<Material | null>(null);
-  const [stats, setStats] = useState<UserStats>(getUserStats());
-  const [syncPin, setSyncPinState] = useState<string>(() => getOrCreateSyncPin());
-  const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => getLastSuccessfulSyncAt());
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isApplyingSyncRef = useRef(false);
-  const pushInFlightRef = useRef(false);
-  const pushQueuedRef = useRef(false);
-  const localMutationSeqRef = useRef(0);
-
-  const performSyncPush = async (pinOverride?: string): Promise<boolean> => {
-    if (pushInFlightRef.current) {
-      pushQueuedRef.current = true;
-      return true;
-    }
-    pushInFlightRef.current = true;
-    try {
-      const pin = pinOverride || getOrCreateSyncPin();
-      const snapshot = await exportSyncSnapshot();
-      const hasContent =
-        Boolean(snapshot.studentName) ||
-        (Array.isArray(snapshot.exams) && snapshot.exams.length > 0);
-      if (!hasContent) return false;
-      const pushTimestamp = Math.max(Date.now(), getLocalSyncUpdatedAt());
-      const ok = await pushSyncToServer(pin, snapshot, pushTimestamp);
-      if (ok) {
-        setLastSyncedAt(getLastSuccessfulSyncAt() || pushTimestamp);
-      }
-      return ok;
-    } catch {
-      return false;
-    } finally {
-      pushInFlightRef.current = false;
-      if (pushQueuedRef.current) {
-        pushQueuedRef.current = false;
-        void performSyncPush();
-      }
-    }
-  };
-
-  const scheduleAutoSync = () => {
-    if (isApplyingSyncRef.current) return;
-    localMutationSeqRef.current += 1;
-    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(() => {
-      syncTimerRef.current = null;
-      void performSyncPush();
-    }, 1800);
-  };
+  const [stats, setStats] = useState<UserStats>(() => getUserStats());
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('bilim_theme');
@@ -158,12 +107,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return 'dark';
   });
 
-  useEffect(() => {
-    const init = async () => {
-      const [loadedExams, loadedMaterials] = await Promise.all([getExams(), getMaterials()]);
+  const hydrateUserData = useCallback(async () => {
+    try {
+      const [cloudProfile, loadedExams, loadedMaterials] = await Promise.all([
+        loadUserStatsFromCloud(),
+        getExams(),
+        getMaterials(),
+      ]);
+
       loadedMaterials.sort(
         (a, b) => (a.unitOrder ?? 9999) - (b.unitOrder ?? 9999) || a.createdAt - b.createdAt
       );
+
+      setStudentNameState(cloudProfile.studentName);
+      setStats(cloudProfile.stats);
       setExams(loadedExams);
       setMaterials(loadedMaterials);
 
@@ -172,7 +129,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const qExamId = params.get('examId');
       const qMaterialId = params.get('materialId');
 
-      let resolvedExamId = activeExamId;
+      let resolvedExamId = cloudProfile.activeExamId || localStorage.getItem(ACTIVE_EXAM_KEY);
       if (qExamId && loadedExams.some((e) => e.id === qExamId)) {
         resolvedExamId = qExamId;
       } else if (!resolvedExamId || !loadedExams.some((e) => e.id === resolvedExamId)) {
@@ -198,68 +155,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (qScreen && VALID_SCREENS.includes(qScreen)) {
         setCurrentScreen(qScreen);
-      } else if (!getStudentName()) {
+      } else if (!cloudProfile.studentName) {
         setCurrentScreen('onboarding');
       } else if (loadedExams.length === 0) {
         setCurrentScreen('wizard');
+      } else {
+        setCurrentScreen('home');
       }
-
-      // Pull automatico silenzioso all'avvio se esiste uno stato remoto più recente e nessuna scrittura locale in corso
-      const pin = getOrCreateSyncPin();
-      setSyncPinState(pin);
-      const seqBeforePull = localMutationSeqRef.current;
-      const remote = await pullSyncFromServer(pin);
-      if (
-        remote?.found &&
-        remote.state &&
-        localMutationSeqRef.current === seqBeforePull &&
-        remote.updatedAt > getLocalSyncUpdatedAt()
-      ) {
-        isApplyingSyncRef.current = true;
-        try {
-          await applySyncSnapshot(remote.state);
-          setLocalSyncUpdatedAt(remote.updatedAt);
-          setLastSyncedAt(getLastSuccessfulSyncAt() || Date.now());
-          const [syncedExams, syncedMats] = await Promise.all([getExams(), getMaterials()]);
-          syncedMats.sort(
-            (a, b) => (a.unitOrder ?? 9999) - (b.unitOrder ?? 9999) || a.createdAt - b.createdAt
-          );
-          setExams(syncedExams);
-          setMaterials(syncedMats);
-          setStudentNameState(getStudentName());
-          setStats(getUserStats());
-          if (syncedExams.length > 0) {
-            const firstId = remote.state.activeExamId || syncedExams[0].id;
-            setActiveExamIdState(firstId);
-            localStorage.setItem(ACTIVE_EXAM_KEY, firstId);
-            if (!qScreen) setCurrentScreen('home');
-          }
-        } finally {
-          isApplyingSyncRef.current = false;
-        }
-      }
-    };
-
-    const flushPendingSync = () => {
-      if (syncTimerRef.current) {
-        clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-        void performSyncPush();
-      }
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') flushPendingSync();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pagehide', flushPendingSync);
-
-    init().catch((err) => console.error('Errore inizializzazione dati locali', err));
-    return () => {
-      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pagehide', flushPendingSync);
-    };
+    } catch (err) {
+      console.error('Errore caricamento dati utente Supabase:', err);
+    }
   }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    const bootstrapAuth = async () => {
+      try {
+        const { data } = await supabase!.auth.getSession();
+        if (!active) return;
+        const user = data.session?.user ?? null;
+        setAuthUser(user);
+        if (user) {
+          await hydrateUserData();
+        }
+      } catch (err) {
+        console.error('Errore verifica sessione Supabase:', err);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    };
+
+    bootstrapAuth();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+      }
+
+      const nextUser = session?.user ?? null;
+      setAuthUser(nextUser);
+
+      if (event === 'SIGNED_OUT' || !nextUser) {
+        setExams([]);
+        setMaterials([]);
+        setActiveMaterialState(null);
+        setActiveExamIdState(null);
+        setStudentNameState('');
+        setScreenHistory([]);
+        setCurrentScreen('home');
+        return;
+      }
+
+      if (event === 'SIGNED_IN') {
+        void hydrateUserData();
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [hydrateUserData]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -275,19 +241,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const trimmed = name.trim();
     persistStudentName(trimmed);
     setStudentNameState(trimmed);
-    scheduleAutoSync();
   };
 
   const setActiveExamId = (examId: string | null) => {
     setActiveExamIdState(examId);
-    if (examId) {
-      localStorage.setItem(ACTIVE_EXAM_KEY, examId);
-    } else {
-      localStorage.removeItem(ACTIVE_EXAM_KEY);
-    }
+    void persistActiveExamIdCloud(examId);
   };
 
   const refreshExams = async () => {
+    if (!authUser) return;
     try {
       const loaded = await getExams();
       setExams(loaded);
@@ -296,13 +258,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else if (!activeExamId || !loaded.some((e) => e.id === activeExamId)) {
         setActiveExamId(loaded[0].id);
       }
-      scheduleAutoSync();
     } catch (err) {
       console.error('Errore aggiornamento esami', err);
     }
   };
 
   const refreshMaterials = async () => {
+    if (!authUser) return;
     try {
       const data = await getMaterials();
       data.sort(
@@ -314,7 +276,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const updated = data.find((m) => m.id === activeMaterial.id);
         setActiveMaterialState(updated || null);
       }
-      scheduleAutoSync();
     } catch (err) {
       console.error('Errore caricamento unità di studio', err);
     }
@@ -322,49 +283,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshStats = () => {
     setStats(getUserStats());
-    scheduleAutoSync();
   };
 
-  const syncNow = async (): Promise<boolean> => {
-    return performSyncPush();
+  const signOut = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setPasswordRecoveryMode(false);
+    setAuthUser(null);
+    setExams([]);
+    setMaterials([]);
+    setActiveMaterialState(null);
+    setActiveExamIdState(null);
+    setStudentNameState('');
   };
 
-  const linkDevicePin = async (rawPin: string): Promise<{ ok: boolean; found: boolean }> => {
-    const clean = rawPin.trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9-]{4,22}[A-Z0-9]$/.test(clean)) {
-      return { ok: false, found: false };
-    }
-    const adopted = setSyncPin(clean);
-    setSyncPinState(adopted);
-
-    const remote = await pullSyncFromServer(adopted);
-    if (remote?.found && remote.state) {
-      isApplyingSyncRef.current = true;
-      try {
-        await applySyncSnapshot(remote.state);
-        setLocalSyncUpdatedAt(remote.updatedAt || Date.now());
-        setLastSyncedAt(getLastSuccessfulSyncAt() || Date.now());
-        const [syncedExams, syncedMats] = await Promise.all([getExams(), getMaterials()]);
-        syncedMats.sort(
-          (a, b) => (a.unitOrder ?? 9999) - (b.unitOrder ?? 9999) || a.createdAt - b.createdAt
-        );
-        setExams(syncedExams);
-        setMaterials(syncedMats);
-        setStudentNameState(getStudentName());
-        setStats(getUserStats());
-        if (syncedExams.length > 0) {
-          const nextId = remote.state.activeExamId || syncedExams[0].id;
-          setActiveExamIdState(nextId);
-          localStorage.setItem(ACTIVE_EXAM_KEY, nextId);
-        }
-      } finally {
-        isApplyingSyncRef.current = false;
-      }
-      return { ok: true, found: true };
-    }
-
-    const pushed = await performSyncPush(adopted);
-    return { ok: pushed, found: false };
+  const clearPasswordRecovery = () => {
+    setPasswordRecoveryMode(false);
   };
 
   const toggleTheme = () => {
@@ -435,6 +370,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <AppContext.Provider
       value={{
+        authUser,
+        authLoading,
+        passwordRecoveryMode,
+        clearPasswordRecovery,
+        signOut,
         currentScreen,
         screenHistory,
         navigateTo,
@@ -455,10 +395,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleTheme,
         stats,
         refreshStats,
-        syncPin,
-        lastSyncedAt,
-        syncNow,
-        linkDevicePin,
       }}
     >
       {children}

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { getStudentName, incrementFocusSessions, updateMaterial } from '../../../db/db';
 import { syncPushMetadata } from '../../../services/push';
-import { getOrCreateSyncPin } from '../../../services/sync';
 import { Material } from '../../../types';
 import {
   Calendar01Icon,
@@ -139,7 +138,6 @@ export const PlannerView: React.FC = () => {
       materialId: plan.nextChapter?.id,
       todayChapter: plan.nextChapter?.title || 'Ripasso rapido',
       todayPages: plan.pagesPerDay || 10,
-      syncPin: getOrCreateSyncPin(),
     });
   }, [activeExam?.id, plan.nextChapter?.id, plan.pagesPerDay]);
 

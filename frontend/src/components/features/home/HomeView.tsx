@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { deleteExam, getDB } from '../../../db/db';
+import { deleteExam, getAllCardStates } from '../../../db/db';
 import { CardState, Exam, ExamColor, Material } from '../../../types';
 import {
   PlusSignIcon,
@@ -67,8 +67,7 @@ export const HomeView: React.FC = () => {
   useEffect(() => {
     const fetchStates = async () => {
       try {
-        const db = await getDB();
-        const allStates: CardState[] = await db.getAll('card_state');
+        const allStates: CardState[] = await getAllCardStates();
         const now = Date.now();
 
         const examMatIds = new Set(examMaterials.map((m) => m.id));

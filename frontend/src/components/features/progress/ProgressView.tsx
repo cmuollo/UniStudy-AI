@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { getDB } from '../../../db/db';
+import { getAllCardStates } from '../../../db/db';
 import { CardState, Concept } from '../../../types';
 import {
   FireIcon,
@@ -34,8 +34,7 @@ export const ProgressView: React.FC = () => {
   const computeMasteries = async () => {
     try {
       const tempMasteries: ConceptMastery[] = [];
-      const indexedDB = await getDB();
-      const allStates: CardState[] = await indexedDB.getAll('card_state');
+      const allStates: CardState[] = await getAllCardStates();
 
       const targetMaterials =
         filterScope === 'active' && activeExam

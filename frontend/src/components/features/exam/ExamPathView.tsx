@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
-import { getDB, updateMaterial } from '../../../db/db';
+import { getAllCardStates, getAllQuizHistory, updateMaterial } from '../../../db/db';
 import { CardState, Material, QuizHistory } from '../../../types';
 import {
   ArrowRight01Icon,
@@ -54,10 +54,9 @@ export const ExamPathView: React.FC = () => {
   useEffect(() => {
     const loadMetrics = async () => {
       try {
-        const db = await getDB();
         const [allStates, allQuizzes]: [CardState[], QuizHistory[]] = await Promise.all([
-          db.getAll('card_state'),
-          db.getAll('quiz_history'),
+          getAllCardStates(),
+          getAllQuizHistory(),
         ]);
 
         const map: typeof unitMetrics = {};

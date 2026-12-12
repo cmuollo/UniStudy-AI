@@ -118,6 +118,7 @@ export interface Material {
   quiz: QuizQuestion[];
   clozeItems?: ClozeItem[];
   oralQuestions?: OralQuestion[];
+  oralStates?: Record<string, CardState>;
   guidedLesson?: GuidedLesson;
   sourceText?: string;
   pageRange?: string;
@@ -129,6 +130,7 @@ export interface Material {
   lessonMode?: LessonMode;
   difficultyLevel?: DifficultyLevel;
   alreadyStudied?: boolean;
+  documentId?: string;
   documentIds?: string[];
   selectedPages?: number[];
   selectedSectionIds?: string[];
@@ -152,7 +154,8 @@ export interface CardState {
 export interface QuizHistory {
   id: string;
   material_id: string;
-  score: number; // 0-5
+  score: number;
+  totalQuestions?: number;
   date: number;
   weakConcepts: string[];
 }
