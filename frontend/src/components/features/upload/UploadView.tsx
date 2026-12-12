@@ -6,6 +6,7 @@ import {
   scrapeUrlText,
 } from '../../../services/api';
 import {
+  buildTenPageBookUnits,
   compressImageForVision,
   extractDocumentSelectionText,
   inspectFileToStoredDocument,
@@ -13,6 +14,7 @@ import {
 } from '../../../services/clientParser';
 import {
   addMaterial,
+  addMaterialsBatch,
   deleteDocument,
   getExamDocuments,
   getMaterials,
@@ -260,6 +262,81 @@ export const UploadView: React.FC = () => {
     e.stopPropagation();
     await deleteDocument(docId);
     await loadDocuments(targetExamId);
+  };
+
+  const handleCreateFullBookPath = async (doc: StoredDocument) => {
+    const examObj =
+      exams.find((ex) => ex.id === doc.examId) ||
+      exams.find((ex) => ex.id === targetExamId) ||
+      activeExam ||
+      exams[0];
+
+    if (!examObj) {
+      setErrorMsg('Seleziona un esame valido prima di creare il percorso.');
+      return;
+    }
+
+    const plannedUnits = buildTenPageBookUnits(doc, 10);
+    if (plannedUnits.length === 0) {
+      setErrorMsg('Nessuna pagina utile trovata nel documento selezionato.');
+      return;
+    }
+
+    setPreviewDoc(null);
+    setErrorMsg(null);
+    setLoading(true);
+    setCustomLoadingStatus(
+      `Creazione di ${plannedUnits.length} livelli da ~10 pagine nel tuo percorso...`
+    );
+
+    try {
+      const existingExamMaterials = (await getMaterials()).filter(
+        (m) => m.examId === examObj.id
+      );
+      const nextUnitOrder =
+        existingExamMaterials.reduce((max, m) => Math.max(max, m.unitOrder ?? 0), 0) + 1;
+
+      const baseTimestamp = Date.now();
+      const batchMaterials: Material[] = plannedUnits.map((unit, idx) => ({
+        id: `mat_${baseTimestamp}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        examId: examObj.id,
+        title: unit.title,
+        summary: `Blocco sequenziale (${unit.pageRange}). Apri il livello per generare lezione, flashcard, quiz e domande orali.`,
+        concepts: [],
+        flashcards: [],
+        quiz: [],
+        oralQuestions: [],
+        sourceText: unit.sourceText || '',
+        pageRange: unit.pageRange,
+        pageCount: unit.pageCount,
+        completed: false,
+        createdAt: baseTimestamp + idx,
+        unitOrder: nextUnitOrder + idx,
+        lessonMode: 'full',
+        difficultyLevel: examObj.knowledgeLevel || 'intermedio',
+        documentId: doc.id,
+        documentIds: [doc.id],
+        selectedPages: unit.selectedPages,
+        selectedSectionIds: unit.selectedSectionIds,
+        isPlannedOnly: true,
+        errorsCount: 0,
+      }));
+
+      await addMaterialsBatch(batchMaterials);
+      setActiveExamId(examObj.id);
+      await refreshMaterials();
+      setLoading(false);
+      navigateTo('detail');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Impossibile creare i livelli dal libro selezionato.'
+      );
+      setLoading(false);
+    } finally {
+      setCustomLoadingStatus(null);
+    }
   };
 
   const handleConfirmPreviewSelection = async (selection: DocumentPreviewSelection) => {
@@ -755,6 +832,18 @@ export const UploadView: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {doc.fileType !== 'image' && doc.totalPages >= 11 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCreateFullBookPath(doc);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          Crea livelli
+                        </button>
+                      )}
                       <span className="hidden sm:inline-block px-2.5 py-1 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[11px] font-bold group-hover:bg-blue-600 group-hover:text-white transition-colors">
                         Scegli pagine
                       </span>
@@ -909,6 +998,7 @@ export const UploadView: React.FC = () => {
           doc={previewDoc}
           onClose={() => setPreviewDoc(null)}
           onConfirmSelection={handleConfirmPreviewSelection}
+          onCreateFullCoursePath={handleCreateFullBookPath}
         />
       )}
     </div>

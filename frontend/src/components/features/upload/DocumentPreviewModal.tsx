@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DocumentSection, LessonMode, StoredDocument } from '../../../types';
 import {
+  buildTenPageBookUnits,
+  countUsefulDocumentPages,
   getDocumentSectionText,
   renderPdfPageThumbnail,
 } from '../../../services/clientParser';
@@ -26,6 +28,7 @@ interface DocumentPreviewModalProps {
   doc: StoredDocument;
   onClose: () => void;
   onConfirmSelection: (selection: DocumentPreviewSelection) => void;
+  onCreateFullCoursePath?: (doc: StoredDocument) => void;
 }
 
 interface PdfPageThumbProps {
@@ -141,8 +144,17 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   doc,
   onClose,
   onConfirmSelection,
+  onCreateFullCoursePath,
 }) => {
   const baseDocTitle = useMemo(() => doc.name.replace(/\.[^/.]+$/, ''), [doc.name]);
+
+  const batchUnitsPreview = useMemo(() => {
+    if (doc.fileType === 'image') return [];
+    return buildTenPageBookUnits(doc, 10);
+  }, [doc]);
+
+  const usefulPagesCount = useMemo(() => countUsefulDocumentPages(doc), [doc]);
+  const skippedPagesCount = Math.max(0, doc.totalPages - usefulPagesCount);
 
   const skippedSet = useMemo(() => new Set(doc.skippedPages || []), [doc.skippedPages]);
 
@@ -360,7 +372,39 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+          {onCreateFullCoursePath &&
+            doc.fileType !== 'image' &&
+            (doc.totalPages >= 11 || batchUnitsPreview.length >= 2) && (
+              <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/30 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400 block">
+                      Importazione automatica libro intero
+                    </span>
+                    <h4 className="font-heading font-extrabold text-sm text-foreground mt-0.5">
+                      {batchUnitsPreview.length} livelli pronti (~10 pagine per livello)
+                    </h4>
+                    <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                      {usefulPagesCount} pagine di studio selezionate
+                      {skippedPagesCount > 0
+                        ? `, ${skippedPagesCount} pagine preliminari o bibliografiche escluse automaticamente`
+                        : ''}
+                      . Generi lezioni e quiz solo quando apri un livello.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onCreateFullCoursePath(doc)}
+                  className="w-full py-3 px-4 arcade-btn text-xs flex items-center justify-center gap-2"
+                >
+                  <LayersIcon size={15} />
+                  <span>Crea tutto il percorso (blocchi da 10 pagine)</span>
+                </button>
+              </div>
+            )}
+
           {/* Titolo lezione + Modalità */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">

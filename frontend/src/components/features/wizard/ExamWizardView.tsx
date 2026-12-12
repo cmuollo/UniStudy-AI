@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import {
-  addMaterial,
+  addMaterialsBatch,
   getCatalogCourses,
   saveCatalogCourse,
   saveDocument,
@@ -387,36 +387,35 @@ export const ExamWizardView: React.FC = () => {
         ...draftUnits.filter((u) => u.alreadyStudied),
       ];
 
-      for (let i = 0; i < ordered.length; i++) {
-        const u = ordered[i];
-        const unitMaterial: Material = {
-          id: `mat_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`,
-          examId: draftExamId,
-          title: u.title,
-          summary: u.alreadyStudied
-            ? 'Argomento già studiato: pronto per un ripasso mirato.'
-            : 'Unità del tuo percorso di studio pronta per essere esplorata.',
-          concepts: [],
-          flashcards: [],
-          quiz: [],
-          clozeItems: [],
-          oralQuestions: [],
-          pageRange: u.pageRange,
-          pageCount: u.pageCount,
-          completed: false,
-          unitOrder: i + 1,
-          lessonMode: u.lessonMode,
-          difficultyLevel: u.difficultyLevel,
-          alreadyStudied: u.alreadyStudied,
-          documentIds: u.documentId ? [u.documentId] : [],
-          selectedPages: u.selectedPages,
-          selectedSectionIds: u.selectedSectionIds,
-          isPlannedOnly: true,
-          errorsCount: 0,
-          createdAt: Date.now() + i,
-        };
-        await addMaterial(unitMaterial);
-      }
+      const baseCreatedAt = Date.now();
+      const plannedMaterials: Material[] = ordered.map((u, i) => ({
+        id: `mat_${baseCreatedAt}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+        examId: draftExamId,
+        title: u.title,
+        summary: u.alreadyStudied
+          ? 'Argomento già studiato: pronto per un ripasso mirato.'
+          : 'Unità del tuo percorso di studio pronta per essere esplorata.',
+        concepts: [],
+        flashcards: [],
+        quiz: [],
+        clozeItems: [],
+        oralQuestions: [],
+        pageRange: u.pageRange,
+        pageCount: u.pageCount,
+        completed: false,
+        unitOrder: i + 1,
+        lessonMode: u.lessonMode,
+        difficultyLevel: u.difficultyLevel,
+        alreadyStudied: u.alreadyStudied,
+        documentId: u.documentId,
+        documentIds: u.documentId ? [u.documentId] : [],
+        selectedPages: u.selectedPages,
+        selectedSectionIds: u.selectedSectionIds,
+        isPlannedOnly: true,
+        errorsCount: 0,
+        createdAt: baseCreatedAt + i,
+      }));
+      await addMaterialsBatch(plannedMaterials);
 
       await refreshExams();
       await refreshMaterials();
