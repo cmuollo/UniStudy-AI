@@ -27,22 +27,26 @@ alter table public.exams enable row level security;
 drop policy if exists "exams_select_own" on public.exams;
 create policy "exams_select_own"
   on public.exams for select
+  to authenticated
   using (auth.uid() = user_id);
 
 drop policy if exists "exams_insert_own" on public.exams;
 create policy "exams_insert_own"
   on public.exams for insert
+  to authenticated
   with check (auth.uid() = user_id);
 
 drop policy if exists "exams_update_own" on public.exams;
 create policy "exams_update_own"
   on public.exams for update
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
 drop policy if exists "exams_delete_own" on public.exams;
 create policy "exams_delete_own"
   on public.exams for delete
+  to authenticated
   using (auth.uid() = user_id);
 
 -- ---------------------------------------------------------------------------
@@ -84,22 +88,26 @@ alter table public.units enable row level security;
 drop policy if exists "units_select_own" on public.units;
 create policy "units_select_own"
   on public.units for select
+  to authenticated
   using (auth.uid() = user_id);
 
 drop policy if exists "units_insert_own" on public.units;
 create policy "units_insert_own"
   on public.units for insert
+  to authenticated
   with check (auth.uid() = user_id);
 
 drop policy if exists "units_update_own" on public.units;
 create policy "units_update_own"
   on public.units for update
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
 drop policy if exists "units_delete_own" on public.units;
 create policy "units_delete_own"
   on public.units for delete
+  to authenticated
   using (auth.uid() = user_id);
 
 -- ---------------------------------------------------------------------------
@@ -130,22 +138,26 @@ alter table public.flashcards enable row level security;
 drop policy if exists "flashcards_select_own" on public.flashcards;
 create policy "flashcards_select_own"
   on public.flashcards for select
+  to authenticated
   using (auth.uid() = user_id);
 
 drop policy if exists "flashcards_insert_own" on public.flashcards;
 create policy "flashcards_insert_own"
   on public.flashcards for insert
+  to authenticated
   with check (auth.uid() = user_id);
 
 drop policy if exists "flashcards_update_own" on public.flashcards;
 create policy "flashcards_update_own"
   on public.flashcards for update
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
 drop policy if exists "flashcards_delete_own" on public.flashcards;
 create policy "flashcards_delete_own"
   on public.flashcards for delete
+  to authenticated
   using (auth.uid() = user_id);
 
 -- ---------------------------------------------------------------------------
@@ -169,22 +181,26 @@ alter table public.user_stats enable row level security;
 drop policy if exists "user_stats_select_own" on public.user_stats;
 create policy "user_stats_select_own"
   on public.user_stats for select
+  to authenticated
   using (auth.uid() = user_id);
 
 drop policy if exists "user_stats_insert_own" on public.user_stats;
 create policy "user_stats_insert_own"
   on public.user_stats for insert
+  to authenticated
   with check (auth.uid() = user_id);
 
 drop policy if exists "user_stats_update_own" on public.user_stats;
 create policy "user_stats_update_own"
   on public.user_stats for update
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
 drop policy if exists "user_stats_delete_own" on public.user_stats;
 create policy "user_stats_delete_own"
   on public.user_stats for delete
+  to authenticated
   using (auth.uid() = user_id);
 
 -- ---------------------------------------------------------------------------
@@ -207,20 +223,48 @@ alter table public.quiz_history enable row level security;
 drop policy if exists "quiz_history_select_own" on public.quiz_history;
 create policy "quiz_history_select_own"
   on public.quiz_history for select
+  to authenticated
   using (auth.uid() = user_id);
 
 drop policy if exists "quiz_history_insert_own" on public.quiz_history;
 create policy "quiz_history_insert_own"
   on public.quiz_history for insert
+  to authenticated
   with check (auth.uid() = user_id);
 
 drop policy if exists "quiz_history_update_own" on public.quiz_history;
 create policy "quiz_history_update_own"
   on public.quiz_history for update
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
 drop policy if exists "quiz_history_delete_own" on public.quiz_history;
 create policy "quiz_history_delete_own"
   on public.quiz_history for delete
+  to authenticated
   using (auth.uid() = user_id);
+
+-- ---------------------------------------------------------------------------
+-- GRANT espliciti per i ruoli Supabase (necessari oltre alle policy RLS)
+-- ---------------------------------------------------------------------------
+
+grant usage on schema public to authenticated, service_role;
+
+grant select, insert, update, delete on table
+  public.exams,
+  public.units,
+  public.flashcards,
+  public.user_stats,
+  public.quiz_history
+to authenticated;
+
+grant all on table
+  public.exams,
+  public.units,
+  public.flashcards,
+  public.user_stats,
+  public.quiz_history
+to service_role;
+
+notify pgrst, 'reload schema';

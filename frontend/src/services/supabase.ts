@@ -39,8 +39,15 @@ export function getSupabaseClient(): SupabaseClient {
 export async function requireSupabaseUser(): Promise<User> {
   const client = getSupabaseClient();
   const { data: sessionData } = await client.auth.getSession();
-  if (sessionData.session?.user) {
-    return sessionData.session.user;
+  const session = sessionData.session;
+  if (session?.user) {
+    if (session.expires_at && session.expires_at * 1000 < Date.now() + 60_000) {
+      const { data: refreshed } = await client.auth.refreshSession();
+      if (refreshed.session?.user) {
+        return refreshed.session.user;
+      }
+    }
+    return session.user;
   }
   const { data, error } = await client.auth.getUser();
   if (error || !data.user) {

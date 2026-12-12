@@ -680,7 +680,7 @@ export const ExamWizardView: React.FC = () => {
               Carica i tuoi materiali
             </h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Puoi aggiungere più file insieme e scegliere capitoli o singole pagine.
+              Carica uno o più file: tutte le pagine utili verranno suddivise automaticamente in livelli da 10 pagine.
             </p>
           </div>
 
@@ -792,13 +792,15 @@ export const ExamWizardView: React.FC = () => {
           )}
 
           <div className="flex gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={handleGoToStep5}
-              className="flex-1 py-3.5 rounded-2xl bg-muted text-foreground font-bold text-xs cursor-pointer"
-            >
-              {uploadedDocs.length === 0 ? 'Salta per ora' : 'Salta selezione'}
-            </button>
+            {uploadedDocs.length === 0 && (
+              <button
+                type="button"
+                onClick={handleGoToStep5}
+                className="flex-1 py-3.5 rounded-2xl bg-muted text-foreground font-bold text-xs cursor-pointer"
+              >
+                Salta per ora
+              </button>
+            )}
             <button
               type="button"
               onClick={handleGoToStep5}

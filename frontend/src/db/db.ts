@@ -266,7 +266,7 @@ export async function loadUserStatsFromCloud(): Promise<{
     .maybeSingle();
 
   if (error) {
-    throw new Error(`Impossibile caricare il profilo: ${error.message}`);
+    throw new Error(translateDbError('Impossibile caricare il profilo', error));
   }
 
   const metadataName =
@@ -387,8 +387,12 @@ function translateDbError(prefix: string, err: { message?: string; code?: string
   ) {
     return `${prefix}: tabelle Supabase non ancora inizializzate (esegui supabase/schema.sql su Supabase).`;
   }
-  if (lower.includes('row-level security')) {
-    return `${prefix}: permesso negato (verifica sessione e policy RLS su Supabase).`;
+  if (
+    err?.code === '42501' ||
+    lower.includes('permission denied') ||
+    lower.includes('row-level security')
+  ) {
+    return `${prefix}: permessi mancanti sulle tabelle Supabase (42501). Esegui lo script GRANT + RLS in supabase/schema.sql dal SQL Editor di Supabase.`;
   }
   return `${prefix}: ${msg}`;
 }
@@ -573,7 +577,7 @@ export async function getExams(): Promise<Exam[]> {
     .order('created_at', { ascending: true });
 
   if (error) {
-    throw new Error(`Errore caricamento esami: ${error.message}`);
+    throw new Error(translateDbError('Errore caricamento esami', error));
   }
   return (data || []).map((r) => rowToExam(r as DbRow));
 }
@@ -607,7 +611,7 @@ export async function deleteExam(examId: string): Promise<void> {
     .eq('user_id', user.id);
 
   if (error) {
-    throw new Error(`Impossibile eliminare l’esame: ${error.message}`);
+    throw new Error(translateDbError('Impossibile eliminare l’esame', error));
   }
 
   const db = await getDB();
@@ -691,10 +695,10 @@ export async function getMaterials(): Promise<Material[]> {
   ]);
 
   if (unitsRes.error) {
-    throw new Error(`Errore caricamento unità: ${unitsRes.error.message}`);
+    throw new Error(translateDbError('Errore caricamento unità', unitsRes.error));
   }
   if (cardsRes.error) {
-    throw new Error(`Errore caricamento flashcard: ${cardsRes.error.message}`);
+    throw new Error(translateDbError('Errore caricamento flashcard', cardsRes.error));
   }
 
   const cardsByUnit = new Map<string, Flashcard[]>();
@@ -746,7 +750,7 @@ export async function addMaterial(material: Material): Promise<void> {
     .upsert(materialToUnitRow(normalized, user.id), { onConflict: 'id' });
 
   if (unitErr) {
-    throw new Error(`Impossibile salvare il livello: ${unitErr.message}`);
+    throw new Error(translateDbError('Impossibile salvare il livello', unitErr));
   }
 
   if (normalized.flashcards.length > 0) {
@@ -763,7 +767,7 @@ export async function addMaterial(material: Material): Promise<void> {
     if (newRows.length > 0) {
       const { error: cardErr } = await client.from('flashcards').insert(newRows);
       if (cardErr) {
-        throw new Error(`Impossibile salvare le flashcard: ${cardErr.message}`);
+        throw new Error(translateDbError('Impossibile salvare le flashcard', cardErr));
       }
     }
   }
@@ -860,7 +864,7 @@ export async function updateMaterial(material: Material): Promise<void> {
     .upsert(materialToUnitRow(updatedMaterial, user.id), { onConflict: 'id' });
 
   if (unitErr) {
-    throw new Error(`Impossibile aggiornare il livello: ${unitErr.message}`);
+    throw new Error(translateDbError('Impossibile aggiornare il livello', unitErr));
   }
 
   // Inserisce SOLO le nuove flashcard preservando interamente gli stati SM-2 esistenti
@@ -871,7 +875,7 @@ export async function updateMaterial(material: Material): Promise<void> {
   if (missingRows.length > 0) {
     const { error: cardErr } = await client.from('flashcards').insert(missingRows);
     if (cardErr) {
-      throw new Error(`Impossibile aggiungere le nuove flashcard: ${cardErr.message}`);
+      throw new Error(translateDbError('Impossibile aggiungere le nuove flashcard', cardErr));
     }
   }
 }
@@ -887,7 +891,7 @@ export async function deleteMaterial(id: string): Promise<void> {
     .eq('user_id', user.id);
 
   if (error) {
-    throw new Error(`Impossibile eliminare il livello: ${error.message}`);
+    throw new Error(translateDbError('Impossibile eliminare il livello', error));
   }
 
   const db = await getDB();
