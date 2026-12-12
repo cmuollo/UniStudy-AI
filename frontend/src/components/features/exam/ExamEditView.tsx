@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import {
+  addMaterialsBatch,
   deleteDocument,
   deleteExam,
   getExamDocuments,
@@ -9,8 +10,11 @@ import {
   saveExam,
   updateMaterial,
 } from '../../../db/db';
-import { inspectFileToStoredDocument } from '../../../services/clientParser';
-import { DifficultyLevel, Exam, StoredDocument } from '../../../types';
+import {
+  buildTenPageBookUnits,
+  inspectFileToStoredDocument,
+} from '../../../services/clientParser';
+import { DifficultyLevel, Exam, Material, StoredDocument } from '../../../types';
 import { GradeDial } from '../wizard/GradeDial';
 import {
   Tick01Icon,
@@ -88,14 +92,60 @@ export const ExamEditView: React.FC = () => {
   const handleAddFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploading(true);
+    setStatusBanner(null);
     try {
       const added: StoredDocument[] = [];
       for (const f of Array.from(files)) {
-        const parsed = await inspectFileToStoredDocument(f, activeExam.id, 'book');
+        const parsed = await inspectFileToStoredDocument(f, activeExam.id, 'book', undefined, activeExam.name);
         await saveDocument(parsed);
         added.push(parsed);
       }
+
+      const freshExisting = (await getMaterials()).filter((m) => m.examId === activeExam.id);
+      let nextOrder =
+        freshExisting.reduce((max, m) => Math.max(max, m.unitOrder ?? 0), 0) + 1;
+      const baseTs = Date.now();
+      const newMaterials: Material[] = [];
+
+      for (const doc of added) {
+        const units = buildTenPageBookUnits(doc, 10);
+        for (const u of units) {
+          const idx = newMaterials.length;
+          newMaterials.push({
+            id: `mat_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            examId: activeExam.id,
+            title: u.title,
+            summary: `Livello (${u.pageRange}). Apri il livello per generare lezione, flashcard, quiz e domande orali.`,
+            concepts: [],
+            flashcards: [],
+            quiz: [],
+            oralQuestions: [],
+            sourceText: u.sourceText || '',
+            pageRange: u.pageRange,
+            pageCount: u.pageCount,
+            completed: false,
+            createdAt: baseTs + idx,
+            unitOrder: nextOrder++,
+            lessonMode: 'full',
+            difficultyLevel: knowledgeLevel,
+            documentId: doc.id,
+            documentIds: [doc.id],
+            selectedPages: u.selectedPages,
+            selectedSectionIds: u.selectedSectionIds,
+            isPlannedOnly: true,
+            errorsCount: 0,
+          });
+        }
+      }
+
+      if (newMaterials.length > 0) {
+        await addMaterialsBatch(newMaterials);
+        await refreshMaterials();
+      }
       setDocs((prev) => [...prev, ...added]);
+      setStatusBanner(
+        `Aggiunti ${newMaterials.length} nuovi livelli da tutti i documenti caricati.`
+      );
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Errore caricamento documento.');
     } finally {

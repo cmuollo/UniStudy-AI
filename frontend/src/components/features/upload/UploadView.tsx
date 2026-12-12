@@ -2,15 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import {
   ingestMaterial,
-  ocrHandwrittenPages,
   scrapeUrlText,
 } from '../../../services/api';
 import {
   buildTenPageBookUnits,
-  compressImageForVision,
-  extractDocumentSelectionText,
+  countUsefulDocumentPages,
   inspectFileToStoredDocument,
-  renderPdfPageForVision,
 } from '../../../services/clientParser';
 import {
   addMaterial,
@@ -22,12 +19,13 @@ import {
   saveDocument,
 } from '../../../db/db';
 import {
+  Exam,
   LessonMode,
   Material,
   SourceCategory,
   StoredDocument,
 } from '../../../types';
-import { DocumentPreviewModal, DocumentPreviewSelection } from './DocumentPreviewModal';
+import { DocumentPreviewModal } from './DocumentPreviewModal';
 import {
   BookOpen01Icon,
   Brain02Icon,
@@ -53,7 +51,6 @@ const ACCEPTED_EXTENSIONS = [
   'jpeg',
   'webp',
 ];
-const OCR_BATCH_SIZE = 4;
 
 const SOURCE_CATEGORIES: Array<{
   id: SourceCategory;
@@ -76,21 +73,6 @@ function formatFileSize(bytes: number): string {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatPagesLabel(pages: number[]): string {
-  if (pages.length === 0) return '';
-  if (pages.length === 1) return `p. ${pages[0]}`;
-  let contiguous = true;
-  for (let i = 1; i < pages.length; i++) {
-    if (pages[i] !== pages[i - 1] + 1) {
-      contiguous = false;
-      break;
-    }
-  }
-  if (contiguous) return `pp. ${pages[0]}–${pages[pages.length - 1]}`;
-  const head = pages.slice(0, 4).join(', ');
-  return `${pages.length} pag. (${head}${pages.length > 4 ? '…' : ''})`;
 }
 
 export const UploadView: React.FC = () => {
@@ -118,6 +100,7 @@ export const UploadView: React.FC = () => {
   const [loadingStep, setLoadingStep] = useState<number>(0);
   const [customLoadingStatus, setCustomLoadingStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [uploadSuccessCount, setUploadSuccessCount] = useState<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -163,11 +146,63 @@ export const UploadView: React.FC = () => {
     return () => clearInterval(interval);
   }, [loading, customLoadingStatus, loadingMessages.length]);
 
+  const createUnitsForDocuments = async (docs: StoredDocument[], examObj: Exam): Promise<number> => {
+    const existingExamMaterials = (await getMaterials()).filter(
+      (m) => m.examId === examObj.id
+    );
+    let nextUnitOrder =
+      existingExamMaterials.reduce((max, m) => Math.max(max, m.unitOrder ?? 0), 0) + 1;
+
+    const batchMaterials: Material[] = [];
+    const baseTimestamp = Date.now();
+
+    for (const doc of docs) {
+      const plannedUnits = buildTenPageBookUnits(doc, 10);
+      for (const unit of plannedUnits) {
+        const idx = batchMaterials.length;
+        batchMaterials.push({
+          id: `mat_${baseTimestamp}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          examId: examObj.id,
+          title: unit.title,
+          summary: `Livello (${unit.pageRange}). Apri il livello per generare lezione, flashcard, quiz e domande orali.`,
+          concepts: [],
+          flashcards: [],
+          quiz: [],
+          oralQuestions: [],
+          sourceText: unit.sourceText || '',
+          pageRange: unit.pageRange,
+          pageCount: unit.pageCount,
+          completed: false,
+          createdAt: baseTimestamp + idx,
+          unitOrder: nextUnitOrder++,
+          lessonMode: 'full',
+          difficultyLevel: examObj.knowledgeLevel || 'intermedio',
+          documentId: doc.id,
+          documentIds: [doc.id],
+          selectedPages: unit.selectedPages,
+          selectedSectionIds: unit.selectedSectionIds,
+          isPlannedOnly: true,
+          errorsCount: 0,
+        });
+      }
+    }
+
+    if (batchMaterials.length === 0) {
+      throw new Error('Nessuna pagina utile trovata nei documenti caricati.');
+    }
+
+    await addMaterialsBatch(batchMaterials);
+    setActiveExamId(examObj.id);
+    await refreshMaterials();
+    return batchMaterials.length;
+  };
+
   const processFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
     setErrorMsg(null);
+    setUploadSuccessCount(null);
     const examObj = exams.find((ex) => ex.id === targetExamId) || activeExam || exams[0];
     if (!examObj) {
       setErrorMsg('Crea prima un esame dalla schermata principale.');
@@ -203,24 +238,27 @@ export const UploadView: React.FC = () => {
           examObj.id,
           sourceCategory,
           (pct) => {
-            const overall = Math.round(((i + pct / 100) / files.length) * 100);
+            const overall = Math.round(((i + pct / 100) / files.length) * 90);
             setImportProgress(Math.max(5, overall));
-          }
+          },
+          examObj.name
         );
 
         await saveDocument(storedDoc);
         importedDocs.push(storedDoc);
       }
 
+      setImportStatus('Creazione dei livelli nel tuo percorso di studio...');
+      setImportProgress(95);
+      const createdCount = await createUnitsForDocuments(importedDocs, examObj);
       await loadDocuments(examObj.id);
-      if (importedDocs.length === 1) {
-        setPreviewDoc(importedDocs[0]);
-      }
+      setImportProgress(100);
+      setUploadSuccessCount(createdCount);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Impossibile leggere uno dei file selezionati.'
+          : 'Impossibile leggere o salvare uno dei file selezionati.'
       );
     } finally {
       setImporting(false);
@@ -266,8 +304,8 @@ export const UploadView: React.FC = () => {
 
   const handleCreateFullBookPath = async (doc: StoredDocument) => {
     const examObj =
-      exams.find((ex) => ex.id === doc.examId) ||
       exams.find((ex) => ex.id === targetExamId) ||
+      exams.find((ex) => ex.id === doc.examId) ||
       activeExam ||
       exams[0];
 
@@ -276,208 +314,23 @@ export const UploadView: React.FC = () => {
       return;
     }
 
-    const plannedUnits = buildTenPageBookUnits(doc, 10);
-    if (plannedUnits.length === 0) {
-      setErrorMsg('Nessuna pagina utile trovata nel documento selezionato.');
-      return;
-    }
-
-    setPreviewDoc(null);
     setErrorMsg(null);
     setLoading(true);
-    setCustomLoadingStatus(
-      `Creazione di ${plannedUnits.length} livelli da ~10 pagine nel tuo percorso...`
-    );
+    setCustomLoadingStatus('Creazione dei livelli dal documento selezionato...');
 
     try {
-      const existingExamMaterials = (await getMaterials()).filter(
-        (m) => m.examId === examObj.id
-      );
-      const nextUnitOrder =
-        existingExamMaterials.reduce((max, m) => Math.max(max, m.unitOrder ?? 0), 0) + 1;
-
-      const baseTimestamp = Date.now();
-      const batchMaterials: Material[] = plannedUnits.map((unit, idx) => ({
-        id: `mat_${baseTimestamp}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-        examId: examObj.id,
-        title: unit.title,
-        summary: `Blocco sequenziale (${unit.pageRange}). Apri il livello per generare lezione, flashcard, quiz e domande orali.`,
-        concepts: [],
-        flashcards: [],
-        quiz: [],
-        oralQuestions: [],
-        sourceText: unit.sourceText || '',
-        pageRange: unit.pageRange,
-        pageCount: unit.pageCount,
-        completed: false,
-        createdAt: baseTimestamp + idx,
-        unitOrder: nextUnitOrder + idx,
-        lessonMode: 'full',
-        difficultyLevel: examObj.knowledgeLevel || 'intermedio',
-        documentId: doc.id,
-        documentIds: [doc.id],
-        selectedPages: unit.selectedPages,
-        selectedSectionIds: unit.selectedSectionIds,
-        isPlannedOnly: true,
-        errorsCount: 0,
-      }));
-
-      await addMaterialsBatch(batchMaterials);
-      setActiveExamId(examObj.id);
-      await refreshMaterials();
+      const createdCount = await createUnitsForDocuments([doc], examObj);
+      setUploadSuccessCount(createdCount);
       setLoading(false);
       navigateTo('detail');
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Impossibile creare i livelli dal libro selezionato.'
+          : 'Impossibile creare i livelli dal documento selezionato.'
       );
       setLoading(false);
     } finally {
-      setCustomLoadingStatus(null);
-    }
-  };
-
-  const handleConfirmPreviewSelection = async (selection: DocumentPreviewSelection) => {
-    const doc = previewDoc;
-    if (!doc) return;
-
-    const examObj =
-      exams.find((ex) => ex.id === doc.examId) ||
-      exams.find((ex) => ex.id === targetExamId) ||
-      activeExam ||
-      exams[0];
-
-    if (!examObj) {
-      setErrorMsg('Seleziona un esame valido prima di continuare.');
-      return;
-    }
-
-    setPreviewDoc(null);
-    setErrorMsg(null);
-    setLoading(true);
-    setCustomLoadingStatus(null);
-
-    try {
-      let content = '';
-      let pageCount = 1;
-      let pageRange = '';
-
-      const needsVisionOcr =
-        doc.fileType === 'image' ||
-        (doc.fileType === 'pdf' && doc.sourceCategory === 'handwritten');
-
-      if (needsVisionOcr) {
-        const visionImages: string[] = [];
-
-        if (doc.fileType === 'image') {
-          setCustomLoadingStatus('Preparazione immagine degli appunti...');
-          const dataUrl =
-            doc.previewDataUrl ||
-            (doc.blob ? await compressImageForVision(doc.blob, 1400, 0.78) : '');
-          if (!dataUrl) {
-            throw new Error('Immagine non disponibile per la lettura.');
-          }
-          visionImages.push(dataUrl);
-          pageCount = 1;
-          pageRange = 'p. 1';
-        } else {
-          if (!doc.blob) {
-            throw new Error('Contenuto del PDF non disponibile.');
-          }
-          const pages = selection.pages && selection.pages.length > 0
-            ? [...selection.pages].sort((a, b) => a - b)
-            : [1];
-          pageCount = pages.length;
-          pageRange = formatPagesLabel(pages);
-
-          for (let i = 0; i < pages.length; i++) {
-            setCustomLoadingStatus(
-              `Preparazione pagina ${i + 1} di ${pages.length}...`
-            );
-            const rendered = await renderPdfPageForVision(doc.blob, pages[i]);
-            visionImages.push(rendered);
-          }
-        }
-
-        const totalBatches = Math.ceil(visionImages.length / OCR_BATCH_SIZE);
-        const recognizedChunks: string[] = [];
-
-        for (let b = 0; b < totalBatches; b++) {
-          const batch = visionImages.slice(
-            b * OCR_BATCH_SIZE,
-            (b + 1) * OCR_BATCH_SIZE
-          );
-          setCustomLoadingStatus(
-            totalBatches > 1
-              ? `Lettura appunti manoscritti (parte ${b + 1} di ${totalBatches})...`
-              : 'Lettura appunti manoscritti in corso...'
-          );
-          const batchText = await ocrHandwrittenPages(batch, examObj.name);
-          if (batchText) recognizedChunks.push(batchText);
-        }
-
-        content = recognizedChunks.join('\n\n').trim();
-        if (!content) {
-          throw new Error('Non è stato possibile leggere testo dagli appunti selezionati.');
-        }
-        setCustomLoadingStatus('Creazione lezione, flashcard e quiz...');
-      } else {
-        setCustomLoadingStatus('Estrazione testo dalla selezione...');
-        const extracted = await extractDocumentSelectionText(doc, {
-          pages: selection.pages,
-          sectionIds: selection.sectionIds,
-        });
-        content = extracted.text;
-        pageCount = extracted.pageCount;
-        pageRange = extracted.pageRange;
-        setCustomLoadingStatus(null);
-      }
-
-      const studentName = getStudentName() || undefined;
-      const material = await ingestMaterial({
-        title: selection.title,
-        examId: examObj.id,
-        examName: examObj.name,
-        rawContent: content,
-        sourceType: 'text',
-        pageCount,
-        pageRange,
-        difficultyLevel: examObj.knowledgeLevel,
-        lessonMode: selection.lessonMode,
-        studentName,
-      });
-
-      const existingExamMaterials = (await getMaterials()).filter((m) => m.examId === examObj.id);
-      const nextUnitOrder =
-        existingExamMaterials.reduce((max, m) => Math.max(max, m.unitOrder ?? 0), 0) + 1;
-
-      const enrichedMaterial: Material = {
-        ...material,
-        lessonMode: selection.lessonMode,
-        difficultyLevel: examObj.knowledgeLevel ?? material.difficultyLevel,
-        documentIds: [doc.id],
-        selectedPages: selection.pages,
-        selectedSectionIds: selection.sectionIds,
-        unitOrder: nextUnitOrder,
-        errorsCount: 0,
-      };
-
-      await addMaterial(enrichedMaterial);
-      setActiveExamId(examObj.id);
-      await refreshMaterials();
-      setActiveMaterial(enrichedMaterial);
-      setLoading(false);
-      setCustomLoadingStatus(null);
-      navigateTo('detail');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Elaborazione non riuscita. Verifica la connessione e riprova.'
-      );
-      setLoading(false);
       setCustomLoadingStatus(null);
     }
   };
@@ -784,55 +637,92 @@ export const UploadView: React.FC = () => {
           )}
 
           {/* LIBRERIA DOCUMENTI SALVATI PER QUESTO ESAME */}
+          {uploadSuccessCount !== null && (
+            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                  {uploadSuccessCount}{' '}
+                  {uploadSuccessCount === 1 ? 'livello aggiunto' : 'livelli aggiunti'} al percorso di studio
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Tutte le pagine utili sono pronte nella mappa dell’esame.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('detail')}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 cursor-pointer"
+              >
+                Apri percorso
+              </button>
+            </div>
+          )}
+
           {savedDocs.length > 0 && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
-                  Documenti pronti per questo esame ({savedDocs.length})
+                  Documenti caricati per questo esame ({savedDocs.length})
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground">
-                Tocca un documento per scegliere pagine o capitoli e creare una nuova lezione.
+                Puoi controllare visivamente le pagine in anteprima o aggiungere di nuovo tutti i livelli al percorso.
               </p>
 
               <div className="space-y-2">
-                {savedDocs.map((doc) => (
-                  <div
-                    key={doc.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setPreviewDoc(doc)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setPreviewDoc(doc);
-                      }
-                    }}
-                    className="p-3.5 rounded-2xl bg-card border border-border/60 hover:border-blue-500/60 transition-all flex items-center justify-between gap-3 cursor-pointer shadow-sm group"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 font-extrabold text-[10px] uppercase">
-                        {doc.fileType === 'image' ? 'IMG' : doc.fileType}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-foreground truncate">
-                          {doc.name}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-semibold text-muted-foreground">
-                          <span className="px-1.5 py-0.5 rounded-md bg-muted text-foreground/80">
-                            {categoryLabel(doc.sourceCategory)}
-                          </span>
-                          <span>
-                            {doc.totalPages} {doc.totalPages === 1 ? 'pagina' : 'pagine'}
-                          </span>
-                          <span>·</span>
-                          <span>{formatFileSize(doc.sizeBytes)}</span>
+                {savedDocs.map((doc) => {
+                  const plannedLen =
+                    doc.fileType === 'image' ? 1 : buildTenPageBookUnits(doc, 10).length;
+                  return (
+                    <div
+                      key={doc.id}
+                      onClick={() => setPreviewDoc(doc)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setPreviewDoc(doc);
+                        }
+                      }}
+                      className="p-3.5 rounded-2xl bg-card border border-border/60 hover:border-blue-500/60 transition-all flex items-center justify-between gap-2.5 cursor-pointer shadow-sm group"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 font-extrabold text-[10px] uppercase">
+                          {doc.fileType === 'image' ? 'IMG' : doc.fileType}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-foreground truncate">
+                            {doc.name}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-semibold text-muted-foreground">
+                            <span className="px-1.5 py-0.5 rounded-md bg-muted text-foreground/80">
+                              {categoryLabel(doc.sourceCategory)}
+                            </span>
+                            <span>
+                              {countUsefulDocumentPages(doc)}/{doc.totalPages} pag.
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {plannedLen} {plannedLen === 1 ? 'livello' : 'livelli'}
+                            </span>
+                            <span>·</span>
+                            <span>{formatFileSize(doc.sizeBytes)}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {doc.fileType !== 'image' && doc.totalPages >= 11 && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewDoc(doc);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          Anteprima
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -841,23 +731,20 @@ export const UploadView: React.FC = () => {
                           }}
                           className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
                         >
-                          Crea livelli
+                          Aggiungi livelli
                         </button>
-                      )}
-                      <span className="hidden sm:inline-block px-2.5 py-1 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[11px] font-bold group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                        Scegli pagine
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteDocument(e, doc.id)}
-                        aria-label={`Elimina ${doc.name}`}
-                        className="w-8 h-8 rounded-xl text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <Trash01Icon size={15} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteDocument(e, doc.id)}
+                          aria-label={`Elimina ${doc.name}`}
+                          className="w-8 h-8 rounded-xl text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Trash01Icon size={15} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -997,8 +884,6 @@ export const UploadView: React.FC = () => {
         <DocumentPreviewModal
           doc={previewDoc}
           onClose={() => setPreviewDoc(null)}
-          onConfirmSelection={handleConfirmPreviewSelection}
-          onCreateFullCoursePath={handleCreateFullBookPath}
         />
       )}
     </div>

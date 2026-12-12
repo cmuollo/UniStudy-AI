@@ -7,7 +7,11 @@ import {
   saveDocument,
   saveExam,
 } from '../../../db/db';
-import { inspectFileToStoredDocument } from '../../../services/clientParser';
+import {
+  buildTenPageBookUnits,
+  countUsefulDocumentPages,
+  inspectFileToStoredDocument,
+} from '../../../services/clientParser';
 import {
   CatalogCourse,
   DifficultyLevel,
@@ -48,12 +52,6 @@ interface DraftUnit {
 function isoDateOffset(days: number): string {
   const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
   return d.toISOString().split('T')[0];
-}
-
-function buildPageArray(start: number, end: number): number[] {
-  const arr: number[] = [];
-  for (let p = start; p <= end; p++) arr.push(p);
-  return arr;
 }
 
 const SOURCE_OPTIONS: { id: SourceCategory; label: string; desc: string }[] = [
@@ -113,6 +111,7 @@ export const ExamWizardView: React.FC = () => {
   const [draftUnits, setDraftUnits] = useState<DraftUnit[]>([]);
   const [newUnitTitle, setNewUnitTitle] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     getCatalogCourses().then(setCatalog).catch(console.error);
@@ -207,57 +206,59 @@ export const ExamWizardView: React.FC = () => {
   };
 
   const buildInitialDraftUnits = () => {
-    if (draftUnits.length > 0) return;
+    // Preserva eventuali preferenze già impostate dall'utente e gli argomenti aggiunti manualmente
+    const manualUnits = draftUnits.filter((u) => !u.documentId);
+    const prevByKey = new Map<string, DraftUnit>();
+    for (const u of draftUnits) {
+      if (u.documentId) {
+        prevByKey.set(`${u.documentId}::${u.pageRange}`, u);
+      }
+    }
 
     const generated: DraftUnit[] = [];
     for (const doc of uploadedDocs) {
-      const usefulSections = (doc.sections || []).filter((sec) => !sec.excludedByDefault);
-      const sourceSections = usefulSections.length > 0 ? usefulSections : doc.sections || [];
-      if (sourceSections.length > 0) {
-        sourceSections.slice(0, 20).forEach((sec) => {
-          const span = Math.max(1, sec.endPage - sec.startPage + 1);
+      const blocks = buildTenPageBookUnits(doc, 10);
+      if (blocks.length > 0) {
+        blocks.forEach((blk, idx) => {
+          const prev = prevByKey.get(`${doc.id}::${blk.pageRange}`);
           generated.push({
-            id: `unit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            title: sec.title,
-            pageCount: span,
-            pageRange:
-              doc.fileType === 'pdf'
-                ? `pp. ${sec.startPage}–${sec.endPage}`
-                : `${span} pag.`,
-            lessonMode: span <= 10 ? 'mini' : 'full',
-            difficultyLevel: globalDifficulty,
-            alreadyStudied: false,
+            id: prev?.id || `unit_${Date.now()}_${generated.length}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            title: blk.title,
+            pageCount: blk.pageCount,
+            pageRange: blk.pageRange,
+            lessonMode: blk.pageCount <= 5 ? 'mini' : 'full',
+            difficultyLevel: prev?.difficultyLevel || globalDifficulty,
+            alreadyStudied: prev?.alreadyStudied ?? false,
             documentId: doc.id,
-            selectedPages:
-              doc.fileType === 'pdf' ? buildPageArray(sec.startPage, sec.endPage) : undefined,
-            selectedSectionIds: doc.fileType !== 'pdf' ? [sec.id] : undefined,
+            selectedPages: blk.selectedPages,
+            selectedSectionIds: blk.selectedSectionIds,
+            sourceText: blk.sourceText,
           });
         });
       } else {
+        const prev = prevByKey.get(`${doc.id}::1 pag.`);
         generated.push({
-          id: `unit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id: prev?.id || `unit_${Date.now()}_${generated.length}_${Math.random().toString(36).slice(2, 6)}`,
           title: doc.name.replace(/\.[^/.]+$/, ''),
           pageCount: Math.max(1, doc.totalPages),
           pageRange: `pp. 1–${Math.max(1, doc.totalPages)}`,
-          lessonMode: doc.totalPages <= 10 ? 'mini' : 'full',
-          difficultyLevel: globalDifficulty,
-          alreadyStudied: false,
+          lessonMode: doc.totalPages <= 5 ? 'mini' : 'full',
+          difficultyLevel: prev?.difficultyLevel || globalDifficulty,
+          alreadyStudied: prev?.alreadyStudied ?? false,
           documentId: doc.id,
-          selectedPages:
-            doc.fileType === 'pdf'
-              ? buildPageArray(1, Math.max(1, doc.totalPages))
-              : undefined,
+          sourceText: doc.rawText,
         });
       }
     }
 
-    if (generated.length === 0) {
-      generated.push(
+    const combined = [...generated, ...manualUnits];
+    if (combined.length === 0) {
+      combined.push(
         {
           id: `unit_${Date.now()}_1`,
           title: 'Modulo 1 · Fondamenti e Definizioni',
-          pageCount: 15,
-          pageRange: '15 pag.',
+          pageCount: 10,
+          pageRange: '10 pag.',
           lessonMode: 'mini',
           difficultyLevel: globalDifficulty,
           alreadyStudied: false,
@@ -265,8 +266,8 @@ export const ExamWizardView: React.FC = () => {
         {
           id: `unit_${Date.now()}_2`,
           title: 'Modulo 2 · Teoremi e Applicazioni',
-          pageCount: 20,
-          pageRange: '20 pag.',
+          pageCount: 10,
+          pageRange: '10 pag.',
           lessonMode: 'full',
           difficultyLevel: globalDifficulty,
           alreadyStudied: false,
@@ -274,7 +275,8 @@ export const ExamWizardView: React.FC = () => {
       );
     }
 
-    setDraftUnits(generated);
+    setSaveError(null);
+    setDraftUnits(combined);
   };
 
   const handleGoToStep5 = () => {
@@ -285,41 +287,6 @@ export const ExamWizardView: React.FC = () => {
   const handleApplyGlobalDifficulty = (level: DifficultyLevel) => {
     setGlobalDifficulty(level);
     setDraftUnits((prev) => prev.map((u) => ({ ...u, difficultyLevel: level })));
-  };
-
-  const handleConfirmPreview = (selection: {
-    pages?: number[];
-    sectionIds?: string[];
-    lessonMode: LessonMode;
-    title: string;
-  }) => {
-    if (!previewDoc) return;
-    const count =
-      selection.pages?.length ||
-      (selection.sectionIds?.length ? selection.sectionIds.length * 6 : previewDoc.totalPages);
-    const pageRange =
-      selection.pages && selection.pages.length > 0
-        ? selection.pages.length === 1
-          ? `p. ${selection.pages[0]}`
-          : `pp. ${selection.pages[0]}–${selection.pages[selection.pages.length - 1]}`
-        : `${count} pag.`;
-
-    setDraftUnits((prev) => [
-      ...prev,
-      {
-        id: `unit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        title: selection.title,
-        pageCount: Math.max(1, count),
-        pageRange,
-        lessonMode: selection.lessonMode,
-        difficultyLevel: globalDifficulty,
-        alreadyStudied: false,
-        documentId: previewDoc.id,
-        selectedPages: selection.pages,
-        selectedSectionIds: selection.sectionIds,
-      },
-    ]);
-    setPreviewDoc(null);
   };
 
   const handleAddManualUnit = () => {
@@ -342,6 +309,7 @@ export const ExamWizardView: React.FC = () => {
   const handleFinishWizard = async () => {
     if (!examName || saving) return;
     setSaving(true);
+    setSaveError(null);
     try {
       // Se è un esame personalizzato e l'utente vuole salvarlo nel catalogo
       if (!selectedCourse && saveToCatalog && customExamName.trim()) {
@@ -356,7 +324,7 @@ export const ExamWizardView: React.FC = () => {
 
       const totalPages = Math.max(
         20,
-        draftUnits.reduce((acc, u) => acc + (u.pageCount || 12), 0)
+        draftUnits.reduce((acc, u) => acc + (u.pageCount || 10), 0)
       );
 
       const newExam: Exam = {
@@ -399,6 +367,7 @@ export const ExamWizardView: React.FC = () => {
         flashcards: [],
         quiz: [],
         oralQuestions: [],
+        sourceText: u.sourceText || '',
         pageRange: u.pageRange,
         pageCount: u.pageCount,
         completed: false,
@@ -422,7 +391,11 @@ export const ExamWizardView: React.FC = () => {
       navigateTo('detail');
     } catch (err) {
       console.error('Errore salvataggio esame:', err);
-      alert('Impossibile completare la creazione dell’esame.');
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : 'Impossibile completare la creazione dell’esame. Verifica connessione e account.'
+      );
     } finally {
       setSaving(false);
     }
@@ -792,7 +765,8 @@ export const ExamWizardView: React.FC = () => {
                     <p className="text-xs font-bold text-foreground truncate">{doc.name}</p>
                     <p className="text-[11px] text-muted-foreground">
                       {doc.totalPages} {doc.totalPages === 1 ? 'pagina' : 'pagine'} ·{' '}
-                      {doc.sections.length} sezioni
+                      {countUsefulDocumentPages(doc)} utili ·{' '}
+                      {doc.fileType === 'image' ? 1 : buildTenPageBookUnits(doc, 10).length} livelli da 10 pag.
                     </p>
                   </div>
                   <button
@@ -887,7 +861,11 @@ export const ExamWizardView: React.FC = () => {
           </div>
 
           {/* Unità del piano */}
-          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+          <div className="flex items-center justify-between text-xs font-bold text-muted-foreground px-1">
+            <span>Livelli generati da tutte le fonti ({draftUnits.length})</span>
+            <span>{totalDraftPages} pagine da studiare</span>
+          </div>
+          <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
             {draftUnits.map((unit) => (
               <div
                 key={unit.id}
@@ -977,6 +955,12 @@ export const ExamWizardView: React.FC = () => {
             </button>
           </div>
 
+          {saveError && (
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs font-medium text-rose-600 dark:text-rose-300">
+              {saveError}
+            </div>
+          )}
+
           <button
             type="button"
             disabled={saving || draftUnits.length === 0}
@@ -993,7 +977,6 @@ export const ExamWizardView: React.FC = () => {
         <DocumentPreviewModal
           doc={previewDoc}
           onClose={() => setPreviewDoc(null)}
-          onConfirmSelection={handleConfirmPreview}
         />
       )}
     </div>

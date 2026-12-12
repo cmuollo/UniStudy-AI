@@ -1271,6 +1271,22 @@ export function buildTenPageBookUnits(
 ): PlannedBookUnit[] {
   const step = Math.max(4, pagesPerUnit);
 
+  if (doc.fileType === 'image') {
+    const cleanImgTitle =
+      doc.sections?.[0]?.title?.trim() ||
+      doc.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
+      'Appunti fotografati';
+    return [
+      {
+        title: cleanImgTitle,
+        pageRange: 'p. 1',
+        pageCount: 1,
+        selectedPages: [1],
+        selectedSectionIds: ['sec_1'],
+      },
+    ];
+  }
+
   if (doc.fileType === 'pdf') {
     const activePages = getUsefulPdfPages(doc);
     if (activePages.length === 0) return [];
@@ -1340,9 +1356,21 @@ export function buildTenPageBookUnits(
     (s) => !s.excludedByDefault && !isJunkTitle(s.title)
   );
   const sectionsToUse = nonJunkSections.length > 0 ? nonJunkSections : doc.sections || [];
-  if (sectionsToUse.length === 0) return [];
-
+  const cleanFileTitle = doc.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
   const fullRaw = doc.rawText || '';
+
+  if (sectionsToUse.length === 0) {
+    const fallbackPages = Math.max(1, doc.totalPages || 1);
+    return [
+      {
+        title: cleanFileTitle || 'Materiale di studio',
+        pageRange: fallbackPages === 1 ? '~p. 1' : `~pp. 1–${fallbackPages}`,
+        pageCount: fallbackPages,
+        sourceText: fullRaw.trim() || undefined,
+      },
+    ];
+  }
+
   const slices = fullRaw ? splitTextSections(fullRaw, doc.fileType) : [];
   const sliceMap = new Map(slices.map((s) => [s.id, fullRaw.slice(s._startChar, s._endChar).trim()]));
 
@@ -1380,6 +1408,26 @@ export function buildTenPageBookUnits(
 
   for (const sec of sectionsToUse) {
     const span = Math.max(1, sec.endPage - sec.startPage + 1);
+    if (span > step) {
+      flushAcc();
+      const rawSlice = sliceMap.get(sec.id) || '';
+      const numParts = Math.ceil(span / step);
+      const partChars = Math.max(1, Math.ceil(rawSlice.length / numParts));
+      for (let p = 0; p < numParts; p++) {
+        const subStart = sec.startPage + p * step;
+        const subEnd = Math.min(sec.endPage, subStart + step - 1);
+        const subText = rawSlice ? rawSlice.slice(p * partChars, (p + 1) * partChars).trim() : '';
+        units.push({
+          title: numParts > 1 ? `${sec.title} (Parte ${p + 1})` : sec.title,
+          pageRange: subStart === subEnd ? `~p. ${subStart}` : `~pp. ${subStart}–${subEnd}`,
+          pageCount: Math.max(1, subEnd - subStart + 1),
+          selectedSectionIds: [sec.id],
+          sourceText: subText || undefined,
+        });
+      }
+      continue;
+    }
+
     if (accSecIds.length > 0 && accPages + span > step) {
       flushAcc();
       accStart = sec.startPage;

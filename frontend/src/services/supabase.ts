@@ -16,6 +16,17 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
     })
   : null;
 
+export function getAuthRedirectUrl(): string {
+  const configuredSite = (import.meta.env.VITE_SITE_URL as string | undefined)
+    ?.trim()
+    .replace(/\/+$/, '');
+  if (configuredSite) return configuredSite;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return '';
+}
+
 export function getSupabaseClient(): SupabaseClient {
   if (!supabase) {
     throw new Error(
@@ -27,6 +38,10 @@ export function getSupabaseClient(): SupabaseClient {
 
 export async function requireSupabaseUser(): Promise<User> {
   const client = getSupabaseClient();
+  const { data: sessionData } = await client.auth.getSession();
+  if (sessionData.session?.user) {
+    return sessionData.session.user;
+  }
   const { data, error } = await client.auth.getUser();
   if (error || !data.user) {
     throw new Error('Sessione scaduta o non autenticata. Accedi nuovamente.');

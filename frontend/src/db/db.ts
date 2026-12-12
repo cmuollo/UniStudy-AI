@@ -365,6 +365,34 @@ export function recordStudySession(): UserStats {
 
 type DbRow = Record<string, unknown>;
 
+function toInt(val: unknown, fallback: number): number {
+  const num = Number(val);
+  return Number.isFinite(num) ? Math.round(num) : fallback;
+}
+
+function toIntOrNull(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? Math.round(num) : null;
+}
+
+function translateDbError(prefix: string, err: { message?: string; code?: string }): string {
+  const msg = err?.message || 'Errore sconosciuto';
+  const lower = msg.toLowerCase();
+  if (
+    err?.code === '42P01' ||
+    err?.code === 'PGRST205' ||
+    lower.includes('does not exist') ||
+    lower.includes('could not find the table')
+  ) {
+    return `${prefix}: tabelle Supabase non ancora inizializzate (esegui supabase/schema.sql su Supabase).`;
+  }
+  if (lower.includes('row-level security')) {
+    return `${prefix}: permesso negato (verifica sessione e policy RLS su Supabase).`;
+  }
+  return `${prefix}: ${msg}`;
+}
+
 function rowToExam(row: DbRow): Exam {
   return {
     id: String(row.id),
@@ -392,13 +420,13 @@ function examToRow(exam: Exam, userId: string): DbRow {
     written_date: exam.writtenDate || null,
     oral_date: exam.oralDate || null,
     target_grade: exam.targetGrade,
-    total_pages: exam.totalPages ?? null,
+    total_pages: toIntOrNull(exam.totalPages),
     color: exam.color || 'blue',
-    cfu: exam.cfu ?? null,
+    cfu: toIntOrNull(exam.cfu),
     curriculum: exam.curriculum || null,
     knowledge_level: exam.knowledgeLevel || 'intermedio',
-    deadline_days: exam.deadlineDays ?? null,
-    created_at: exam.createdAt || Date.now(),
+    deadline_days: toIntOrNull(exam.deadlineDays),
+    created_at: toInt(exam.createdAt, Date.now()),
   };
 }
 
@@ -484,14 +512,14 @@ function materialToUnitRow(material: Material, userId: string): DbRow {
     title: material.title,
     summary: material.summary || '',
     concepts: material.concepts || [],
-    unit_order: material.unitOrder ?? 1,
+    unit_order: toInt(material.unitOrder, 1),
     completed: Boolean(material.completed),
     lesson_content: material.guidedLesson || null,
     quiz_data: material.quiz || [],
     oral_data: material.oralQuestions || [],
     oral_states: material.oralStates || {},
     page_range: material.pageRange || null,
-    page_count: material.pageCount ?? null,
+    page_count: toIntOrNull(material.pageCount),
     difficulty_level: material.difficultyLevel || 'intermedio',
     lesson_mode: material.lessonMode || 'full',
     already_studied: Boolean(material.alreadyStudied),
@@ -501,8 +529,8 @@ function materialToUnitRow(material: Material, userId: string): DbRow {
     document_ids: docIds,
     selected_pages: material.selectedPages || [],
     selected_section_ids: material.selectedSectionIds || [],
-    errors_count: material.errorsCount ?? 0,
-    created_at: material.createdAt || Date.now(),
+    errors_count: toInt(material.errorsCount, 0),
+    created_at: toInt(material.createdAt, Date.now()),
   };
 }
 
@@ -558,7 +586,7 @@ export async function saveExam(exam: Exam): Promise<void> {
     .upsert(examToRow(exam, user.id), { onConflict: 'id' });
 
   if (error) {
-    throw new Error(`Impossibile salvare l’esame: ${error.message}`);
+    throw new Error(translateDbError('Impossibile salvare l’esame', error));
   }
 }
 
@@ -761,10 +789,16 @@ export async function addMaterialsBatch(materialsList: Material[]): Promise<void
   }
 
   const unitRows = normalizedList.map((mat) => materialToUnitRow(mat, user.id));
-  const { error: unitsErr } = await client.from('units').insert(unitRows);
+  const CHUNK_SIZE = 25;
+  for (let i = 0; i < unitRows.length; i += CHUNK_SIZE) {
+    const chunk = unitRows.slice(i, i + CHUNK_SIZE);
+    const { error: unitsErr } = await client
+      .from('units')
+      .upsert(chunk, { onConflict: 'id' });
 
-  if (unitsErr) {
-    throw new Error(`Impossibile creare i livelli del percorso: ${unitsErr.message}`);
+    if (unitsErr) {
+      throw new Error(translateDbError('Impossibile creare i livelli del percorso', unitsErr));
+    }
   }
 
   const cardRows: DbRow[] = [];
@@ -775,10 +809,13 @@ export async function addMaterialsBatch(materialsList: Material[]): Promise<void
     }
   }
 
-  if (cardRows.length > 0) {
-    const { error: cardsErr } = await client.from('flashcards').insert(cardRows);
+  for (let i = 0; i < cardRows.length; i += CHUNK_SIZE) {
+    const chunk = cardRows.slice(i, i + CHUNK_SIZE);
+    const { error: cardsErr } = await client
+      .from('flashcards')
+      .upsert(chunk, { onConflict: 'id' });
     if (cardsErr) {
-      throw new Error(`Impossibile salvare le flashcard iniziali: ${cardsErr.message}`);
+      throw new Error(translateDbError('Impossibile salvare le flashcard iniziali', cardsErr));
     }
   }
 }

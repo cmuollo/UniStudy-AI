@@ -37,7 +37,9 @@ interface AppContextProps {
   authUser: User | null;
   authLoading: boolean;
   passwordRecoveryMode: boolean;
+  authRedirectError: string | null;
   clearPasswordRecovery: () => void;
+  clearAuthRedirectError: () => void;
   signOut: () => Promise<void>;
   currentScreen: ScreenType;
   screenHistory: ScreenType[];
@@ -87,6 +89,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(false);
+  const [authRedirectError, setAuthRedirectError] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    const hashParams = new URLSearchParams(hashRaw);
+    const errCode = searchParams.get('error_code') || hashParams.get('error_code');
+    const errDesc = searchParams.get('error_description') || hashParams.get('error_description');
+    if (errCode || errDesc) {
+      window.history.replaceState({}, '', window.location.pathname);
+      if (errCode === 'otp_expired' || (errDesc || '').toLowerCase().includes('expired')) {
+        return 'Il link ricevuto via email è scaduto o già stato utilizzato. Richiedine uno nuovo con "Password dimenticata?" o accedi.';
+      }
+      return errDesc || 'Link di verifica non valido. Riprova o richiedi un nuovo link.';
+    }
+    return null;
+  });
 
   const [studentName, setStudentNameState] = useState<string>(() => getStudentName());
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
@@ -300,6 +318,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPasswordRecoveryMode(false);
   };
 
+  const clearAuthRedirectError = () => {
+    setAuthRedirectError(null);
+  };
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
@@ -370,7 +392,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authUser,
         authLoading,
         passwordRecoveryMode,
+        authRedirectError,
         clearPasswordRecovery,
+        clearAuthRedirectError,
         signOut,
         currentScreen,
         screenHistory,
