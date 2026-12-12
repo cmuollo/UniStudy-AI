@@ -32,7 +32,7 @@ export const BottomNav: React.FC = () => {
   ];
 
   return (
-    <nav className="safe-bottom-nav fixed bottom-0 left-0 right-0 z-50 max-w-md md:max-w-xl mx-auto px-3 py-2 mb-0 sm:mb-3 sm:rounded-3xl bg-card/95 backdrop-blur-xl border-t sm:border border-border flex items-center justify-around shadow-2xl select-none">
+    <nav className="safe-bottom-nav fixed bottom-0 left-0 right-0 z-50 w-full sm:max-w-xl mx-auto px-4 pt-2.5 pb-[calc(0.9rem+env(safe-area-inset-bottom,0px))] sm:py-2.5 sm:mb-4 sm:rounded-3xl bg-card/95 backdrop-blur-xl border-t sm:border border-border flex items-center justify-around shadow-2xl select-none">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive =
@@ -43,7 +43,7 @@ export const BottomNav: React.FC = () => {
           <button
             key={tab.screen}
             onClick={() => navigateTo(tab.screen)}
-            className="flex flex-col items-center gap-1 py-1.5 px-4 rounded-2xl relative transition-all duration-300 group cursor-pointer"
+            className="flex flex-col items-center justify-center gap-1.5 min-h-[48px] min-w-[68px] py-1.5 px-3 rounded-2xl relative transition-all duration-300 group cursor-pointer"
           >
             {isActive && (
               <span className="absolute inset-0 bg-primary/10 rounded-2xl scale-100 transition-all duration-300" />
@@ -54,11 +54,11 @@ export const BottomNav: React.FC = () => {
                 isActive ? 'scale-110 text-primary' : 'text-muted-foreground group-hover:text-foreground'
               }`}
             >
-              <Icon size={21} strokeWidth={isActive ? 2.0 : 1.5} />
+              <Icon size={22} strokeWidth={isActive ? 2.0 : 1.5} />
             </div>
 
             <span
-              className={`relative z-10 text-[10px] font-bold font-sans tracking-wide transition-all ${
+              className={`relative z-10 text-[11px] font-bold font-sans tracking-wide transition-all ${
                 isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'
               }`}
             >

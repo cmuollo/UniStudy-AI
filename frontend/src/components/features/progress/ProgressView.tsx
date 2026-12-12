@@ -108,7 +108,7 @@ export const ProgressView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full select-none space-y-5">
+    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full min-w-0 overflow-x-clip select-none space-y-5">
       <div>
         <h2 className="font-heading font-extrabold text-2xl text-foreground mb-1 tracking-tight">
           Analisi dei Progressi

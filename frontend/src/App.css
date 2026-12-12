@@ -123,7 +123,7 @@
 
 /* Safe areas & Responsive Mobile/Desktop Container */
 .safe-layout {
-  @apply w-full max-w-6xl mx-auto min-h-screen pb-24 bg-background relative flex flex-col;
+  @apply w-full max-w-6xl mx-auto min-h-screen pb-28 bg-background relative flex flex-col;
 }
 
 /* Header with safe area notch support */
@@ -137,7 +137,7 @@
 }
 
 .safe-page-bottom {
-  padding-bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 input[type="date"] {

@@ -24,8 +24,6 @@ function computeDaysUntil(dateStr: string | null): number | null {
   return Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-const NODE_OFFSETS = [0, 32, 42, 18, -24, -40, -18];
-
 export const ExamPathView: React.FC = () => {
   const {
     activeExam,
@@ -186,26 +184,26 @@ export const ExamPathView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 w-full max-w-5xl mx-auto px-4 pt-4 safe-page-bottom font-sans">
-      <div className="grid grid-cols-1 lg:grid-cols-[350px_1fr] gap-6 items-start">
+    <div className="flex-1 w-full max-w-5xl mx-auto px-4 pt-3 sm:pt-4 safe-page-bottom font-sans min-w-0 overflow-x-clip">
+      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5 sm:gap-6 items-start">
         {/* COLONNA SINISTRA: RIEPILOGO ESAME */}
-        <div className="space-y-3 lg:sticky lg:top-20">
-          <div className="p-6 rounded-3xl bg-card border border-border/60 shadow-sm space-y-5">
+        <div className="space-y-3 lg:sticky lg:top-20 min-w-0">
+          <div className="p-4 sm:p-6 rounded-3xl bg-card border border-border/60 shadow-sm space-y-4">
             <div>
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-600 dark:text-blue-400">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-600 dark:text-blue-400 truncate">
                   {activeExam.code || 'ESAME UNIVERSITARIO'}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[10px] font-extrabold text-blue-600 dark:text-blue-400">
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[10px] font-extrabold text-blue-600 dark:text-blue-400 shrink-0">
                   Obiettivo {activeExam.targetGrade}
                 </span>
               </div>
-              <h2 className="font-heading font-extrabold text-2xl leading-tight text-foreground tracking-tight">
+              <h2 className="font-heading font-extrabold text-xl sm:text-2xl leading-tight text-foreground tracking-tight break-words">
                 {activeExam.name}
               </h2>
             </div>
 
-            <div className="space-y-1.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full border-2 border-blue-500 inline-block shrink-0" />
                 <span>
@@ -213,11 +211,11 @@ export const ExamPathView: React.FC = () => {
                   <strong className="text-foreground font-extrabold">{prepPct}%</strong>
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <Tick01Icon size={14} className="text-emerald-500 shrink-0" />
                 <span>
                   {completedCount === 0
-                    ? 'Ancora nessun passaggio completato'
+                    ? 'Nessun livello completato'
                     : `${completedCount} su ${examMaterials.length} ${
                         examMaterials.length === 1 ? 'unità completata' : 'unità completate'
                       }`}
@@ -309,15 +307,15 @@ export const ExamPathView: React.FC = () => {
             </div>
           </div>
 
-          {/* CARD STATO ESAME COMPATTA */}
+          {/* CARD STATO ESAME COMPATTA (su desktop o quando espansa) */}
           <button
             type="button"
             onClick={() => navigateTo('planner')}
-            className="w-full p-4 rounded-2xl bg-card border border-border/60 hover:border-blue-500/40 flex items-center justify-between gap-3 text-left transition-all cursor-pointer"
+            className="w-full px-4 py-3 rounded-2xl bg-card border border-border/60 hover:border-blue-500/40 flex items-center justify-between gap-3 text-left transition-all cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
-                <FireIcon size={18} />
+              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
+                <FireIcon size={17} />
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-extrabold text-foreground truncate">
@@ -338,9 +336,9 @@ export const ExamPathView: React.FC = () => {
 
         {/* COLONNA DESTRA: MAPPA A LIVELLI O TAB PROGRESSI */}
         {tab === 'path' ? (
-          <div className="relative flex flex-col items-center min-h-[420px] overflow-x-clip">
+          <div className="relative flex flex-col items-center min-h-[420px] min-w-0 w-full overflow-x-clip">
             {examMaterials.length === 0 ? (
-              <div className="w-full max-w-md p-8 rounded-3xl bg-card border border-border/60 text-center space-y-4 my-6">
+              <div className="w-full max-w-md p-6 sm:p-8 rounded-3xl bg-card border border-border/60 text-center space-y-4 my-4">
                 <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
                   <BookOpen01Icon size={28} />
                 </div>
@@ -360,14 +358,12 @@ export const ExamPathView: React.FC = () => {
               </div>
             ) : (
               <>
-          {/* Spazio extra inferiore per mantenere visibili tutti i nodi sopra la card Continua */}
-                <div className="w-full flex flex-col items-center py-4 pb-10 space-y-10 relative">
+                <div className="w-full max-w-md mx-auto flex flex-col py-4 pb-8 px-1 relative">
                   {examMaterials.map((unit, idx) => {
                     const isCompleted = !!unit.completed;
                     const isCurrent = activeNodeUnit?.id === unit.id;
-                    const offset = NODE_OFFSETS[idx % NODE_OFFSETS.length];
+                    const isEven = idx % 2 === 0;
                     const hasNext = idx < examMaterials.length - 1;
-                    const nextOffset = hasNext ? NODE_OFFSETS[(idx + 1) % NODE_OFFSETS.length] : 0;
 
                     const discBase = isCurrent
                       ? 'bg-gradient-to-b from-blue-400 to-blue-600 border-blue-300/80 text-white shadow-[0_8px_0_#1E40AF,0_14px_30px_rgba(37,99,235,0.45)]'
@@ -375,36 +371,18 @@ export const ExamPathView: React.FC = () => {
                       ? 'bg-gradient-to-b from-emerald-400 to-emerald-600 border-emerald-300/70 text-white shadow-[0_6px_0_#047857,0_10px_22px_rgba(16,185,129,0.28)]'
                       : 'bg-card border-border text-muted-foreground hover:text-foreground hover:border-blue-500/50 shadow-[0_6px_0_rgba(15,23,42,0.55)]';
 
-                    return (
-                      <div
-                        key={unit.id}
-                        className="relative flex items-center justify-center w-full max-w-md"
-                      >
-                        {/* LINEA CONNETTRICE VERSO IL PROSSIMO NODO */}
-                        {hasNext && (
-                          <svg
-                            className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 overflow-visible z-0"
-                            width="160"
-                            height="56"
-                            viewBox="-80 0 160 56"
-                          >
-                            <path
-                              d={`M ${offset} 4 C ${offset} 28, ${nextOffset} 28, ${nextOffset} 52`}
-                              fill="none"
-                              stroke={isCompleted ? '#10B981' : 'currentColor'}
-                              strokeWidth="2.5"
-                              strokeDasharray="5 5"
-                              className={isCompleted ? 'opacity-70' : 'text-border opacity-70'}
-                            />
-                          </svg>
-                        )}
+                    const x1 = isEven ? 14 : 86;
+                    const x2 = isEven ? 86 : 14;
 
+                    return (
+                      <React.Fragment key={unit.id}>
                         <div
-                          className="relative z-10 flex items-center justify-center transition-transform"
-                          style={{ transform: `translateX(${offset}px)` }}
+                          className={`relative z-10 flex items-center gap-4 sm:gap-5 w-full ${
+                            isEven ? 'flex-row pl-2 sm:pl-4' : 'flex-row-reverse pr-2 sm:pr-4'
+                          }`}
                         >
-                          {/* ANELLO ESTERNO DEL NODO ATTIVO */}
-                          <div className="relative">
+                          {/* NODO TATTILE (>= 72px touch target) */}
+                          <div className="relative shrink-0">
                             {isCurrent && (
                               <span className="pointer-events-none absolute -inset-2.5 rounded-full border-2 border-blue-500/60 animate-pulse" />
                             )}
@@ -412,15 +390,15 @@ export const ExamPathView: React.FC = () => {
                               type="button"
                               onClick={() => handleOpenUnit(unit)}
                               data-testid={`path-node-${idx}`}
-                              className={`relative w-16 h-16 rounded-full border-2 flex items-center justify-center font-heading font-black text-base transition-all hover:scale-105 active:translate-y-0.5 cursor-pointer ${discBase}`}
+                              className={`relative w-[72px] h-[72px] rounded-full border-2 flex items-center justify-center font-heading font-black text-base transition-all hover:scale-105 active:translate-y-0.5 cursor-pointer ${discBase}`}
                               aria-label={`Apri unità ${unit.title}`}
                             >
                               {isCompleted ? (
-                                <Tick01Icon size={24} strokeWidth={2.5} />
+                                <Tick01Icon size={26} strokeWidth={2.5} />
                               ) : isCurrent ? (
-                                <SparklesIcon size={24} />
+                                <SparklesIcon size={25} />
                               ) : (
-                                <span className="text-sm font-black">{idx + 1}</span>
+                                <span className="text-base font-black">{idx + 1}</span>
                               )}
                             </button>
 
@@ -430,73 +408,102 @@ export const ExamPathView: React.FC = () => {
                               title={
                                 isCompleted ? 'Segna da studiare' : 'Segna completato'
                               }
-                              className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full border flex items-center justify-center text-[10px] font-bold cursor-pointer transition-all ${
+                              className={`absolute -bottom-1 -right-1 w-7 h-7 rounded-full border flex items-center justify-center text-[10px] font-bold cursor-pointer transition-all shadow-sm ${
                                 isCompleted
                                   ? 'bg-emerald-500 border-white text-white'
                                   : 'bg-background border-border text-muted-foreground hover:text-emerald-500'
                               }`}
                             >
-                              <Tick01Icon size={11} strokeWidth={2.5} />
+                              <Tick01Icon size={12} strokeWidth={2.5} />
                             </button>
                           </div>
 
-                          {/* ETICHETTA POSIZIONATA SUL LATO OPPOSTO ALL'OFFSET */}
+                          {/* ETICHETTA LEGGIBILE SENZA TRONCAMENTI NÉ SOVRAPPOSIZIONI */}
                           <button
                             type="button"
                             onClick={() => handleOpenUnit(unit)}
-                            className={`absolute top-1/2 -translate-y-1/2 w-32 sm:w-44 cursor-pointer group ${
-                              offset > 0
-                                ? 'right-full mr-3.5 text-right'
-                                : 'left-full ml-3.5 text-left'
+                            className={`flex-1 min-w-0 py-1 cursor-pointer group ${
+                              isEven ? 'text-left' : 'text-right'
                             }`}
                           >
                             <div
-                              className={`flex flex-wrap items-center gap-1 mb-0.5 ${
-                                offset > 0 ? 'justify-end' : 'justify-start'
+                              className={`flex flex-wrap items-center gap-1.5 mb-1 ${
+                                isEven ? 'justify-start' : 'justify-end'
                               }`}
                             >
                               {isCurrent && (
-                                <span className="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-[9px] font-extrabold uppercase tracking-wider text-blue-500">
+                                <span className="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-[10px] font-extrabold uppercase tracking-wider text-blue-500">
                                   A seguire
                                 </span>
                               )}
                               {unit.alreadyStudied && !isCurrent && (
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-[9px] font-bold uppercase text-emerald-500">
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-[10px] font-bold uppercase text-emerald-500">
                                   Ripasso
+                                </span>
+                              )}
+                              {unit.pageRange && (
+                                <span className="px-2 py-0.5 rounded-md bg-muted text-[10px] font-bold text-muted-foreground">
+                                  {unit.pageRange}
                                 </span>
                               )}
                             </div>
                             <p
-                              className={`text-xs sm:text-sm font-bold leading-snug line-clamp-2 group-hover:text-blue-500 transition-colors ${
+                              className={`text-sm sm:text-base font-bold leading-snug break-words line-clamp-3 group-hover:text-blue-500 transition-colors ${
                                 isCurrent
                                   ? 'text-foreground'
                                   : isCompleted
-                                  ? 'text-foreground/85'
-                                  : 'text-muted-foreground'
+                                  ? 'text-foreground/90'
+                                  : 'text-foreground/80'
                               }`}
                             >
                               {unit.title}
                             </p>
                           </button>
                         </div>
-                      </div>
+
+                        {/* CONNETTORE CURVO NELLO SPAZIO TRA I LIVELLI (ZERO OVERLAP CON TESTI) */}
+                        {hasNext && (
+                          <div
+                            className="w-full h-11 sm:h-12 relative pointer-events-none select-none my-1"
+                            aria-hidden="true"
+                          >
+                            <svg
+                              className="w-full h-full overflow-visible"
+                              viewBox="0 0 100 48"
+                              preserveAspectRatio="none"
+                            >
+                              <path
+                                d={`M ${x1} 2 C ${x1} 24, ${x2} 24, ${x2} 46`}
+                                fill="none"
+                                stroke={isCompleted ? '#10B981' : 'currentColor'}
+                                strokeWidth="2.5"
+                                vectorEffect="non-scaling-stroke"
+                                strokeDasharray="5 5"
+                                className={isCompleted ? 'opacity-75' : 'text-border opacity-80'}
+                              />
+                            </svg>
+                          </div>
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </div>
 
-                {/* CARD FLOATING "CONTINUA" IN BASSO */}
+                {/* CARD FLOATING "CONTINUA" CON MARGINE SICURO SOPRA BOTTOMNAV */}
                 {activeNodeUnit && (
-                  <div className="w-full max-w-md mt-6 sticky bottom-20 z-30">
-                    <div className="p-4 rounded-3xl bg-card/95 backdrop-blur-md border border-blue-500/30 shadow-xl space-y-3 text-center">
+                  <div className="w-full max-w-md mt-4 sticky bottom-[calc(6.25rem+env(safe-area-inset-bottom,0px))] z-30">
+                    <div className="p-4 rounded-3xl bg-card/95 backdrop-blur-md border border-blue-500/35 shadow-xl space-y-3 text-center">
                       <div className="flex items-center justify-center gap-2">
                         <span className="px-2.5 py-0.5 rounded-md bg-blue-500/15 text-blue-500 text-[10px] font-extrabold uppercase tracking-wider">
                           A seguire
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-md bg-muted text-muted-foreground text-[10px] font-bold uppercase tracking-wider">
-                          {activeNodeUnit.lessonMode === 'full' ? 'Lezione completa' : 'Minilezione'}
-                        </span>
+                        {activeNodeUnit.pageRange && (
+                          <span className="px-2.5 py-0.5 rounded-md bg-muted text-muted-foreground text-[10px] font-bold">
+                            {activeNodeUnit.pageRange}
+                          </span>
+                        )}
                       </div>
-                      <h3 className="font-heading font-extrabold text-sm sm:text-base text-foreground line-clamp-1">
+                      <h3 className="font-heading font-extrabold text-sm sm:text-base text-foreground line-clamp-2 break-words">
                         {activeNodeUnit.title}
                       </h3>
                       <button
