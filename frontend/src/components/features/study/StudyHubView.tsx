@@ -43,6 +43,7 @@ export const StudyHubView: React.FC = () => {
   const [weakCount, setWeakCount] = useState<number>(0);
   const [oralDueCount, setOralDueCount] = useState<number>(0);
   const [bestScore, setBestScore] = useState<number | null>(null);
+  const [bestTotal, setBestTotal] = useState<number>(8);
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState<string | null>(null);
 
@@ -72,9 +73,14 @@ export const StudyHubView: React.FC = () => {
         }
 
         if (history.length > 0) {
-          setBestScore(Math.max(...history.map((h) => h.score)));
+          const best = history.reduce((top, cur) =>
+            cur.score >= top.score ? cur : top
+          );
+          setBestScore(best.score);
+          setBestTotal(best.totalQuestions || activeMaterial.quiz.length || 8);
         } else {
           setBestScore(null);
+          setBestTotal(activeMaterial.quiz.length || 8);
         }
       } catch (err) {
         console.error('Errore caricamento dettagli capitolo', err);
@@ -127,10 +133,15 @@ export const StudyHubView: React.FC = () => {
     setPreparing(true);
     setPrepareError(null);
     try {
-      const docIds = activeMaterial.documentIds || [];
+      const docIds =
+        activeMaterial.documentIds && activeMaterial.documentIds.length > 0
+          ? activeMaterial.documentIds
+          : activeMaterial.documentId
+          ? [activeMaterial.documentId]
+          : [];
       let rawText = activeMaterial.sourceText || '';
-      let pageCount = activeMaterial.pageCount || 12;
-      const pageRange = activeMaterial.pageRange || 'Unità selezionata';
+      let pageCount = activeMaterial.pageCount || 10;
+      const pageRange = activeMaterial.pageRange || 'Livello selezionato';
 
       if (docIds.length > 0) {
         const doc = await getDocument(docIds[0]);
@@ -162,7 +173,7 @@ export const StudyHubView: React.FC = () => {
       }
 
       if (!rawText.trim()) {
-        rawText = `Unità di studio: ${activeMaterial.title}. Corso: ${activeExam.name}. Obiettivo voto: ${activeExam.targetGrade}.`;
+        rawText = `Livello di studio: ${activeMaterial.title}. Corso: ${activeExam.name}. Obiettivo voto: ${activeExam.targetGrade}.`;
       }
 
       const ingested = await ingestMaterial({
@@ -172,8 +183,9 @@ export const StudyHubView: React.FC = () => {
         rawContent: rawText,
         sourceType: 'text',
         difficultyLevel: activeMaterial.difficultyLevel || 'intermedio',
-        lessonMode: activeMaterial.lessonMode || 'mini',
+        lessonMode: activeMaterial.lessonMode || 'full',
         studentName: studentName || undefined,
+        targetGrade: activeExam.targetGrade,
         pageCount,
         pageRange,
       });
@@ -185,7 +197,8 @@ export const StudyHubView: React.FC = () => {
         alreadyStudied: activeMaterial.alreadyStudied,
         difficultyLevel: activeMaterial.difficultyLevel,
         lessonMode: activeMaterial.lessonMode,
-        documentIds: activeMaterial.documentIds,
+        documentId: activeMaterial.documentId || docIds[0],
+        documentIds: docIds,
         selectedPages: activeMaterial.selectedPages,
         selectedSectionIds: activeMaterial.selectedSectionIds,
         errorsCount: activeMaterial.errorsCount ?? 0,
@@ -211,8 +224,15 @@ export const StudyHubView: React.FC = () => {
     });
   };
 
+  const isLevelUngenerated = Boolean(
+    activeMaterial.isPlannedOnly ||
+      (!activeMaterial.guidedLesson &&
+        activeMaterial.flashcards.length === 0 &&
+        activeMaterial.quiz.length === 0)
+  );
+
   return (
-    <div className="flex-1 p-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full">
+    <div className="flex-1 px-4 pt-4 safe-page-bottom font-sans max-w-md md:max-w-2xl mx-auto w-full min-w-0">
       {/* TITOLO & METADATI */}
       <div className="mb-5">
         {activeExam && (
@@ -256,11 +276,19 @@ export const StudyHubView: React.FC = () => {
         </div>
       </div>
 
-      {activeMaterial.isPlannedOnly && (
-        <div className="mb-5 p-4 rounded-3xl bg-blue-500/10 border border-blue-500/30 space-y-3">
-          <p className="text-xs font-bold text-foreground">
-            Questa unità è pianificata e pronta per generare schede, quiz ed esercizi dal tuo materiale.
-          </p>
+      {isLevelUngenerated ? (
+        <div className="mb-6 p-6 rounded-3xl bg-card border border-blue-500/35 shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-blue-500/15 text-blue-500 flex items-center justify-center">
+            <SparklesIcon size={24} />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="font-heading font-extrabold text-lg text-foreground">
+              Livello pronto per la generazione
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              In un solo passaggio prepari la lezione guidata completa, le flashcard SM-2, 8–10 quiz a crocette e le domande per l’esame orale.
+            </p>
+          </div>
           {prepareError && (
             <p className="text-xs text-rose-500 font-medium">{prepareError}</p>
           )}
@@ -268,261 +296,237 @@ export const StudyHubView: React.FC = () => {
             type="button"
             onClick={handlePreparePlannedUnit}
             disabled={preparing}
-            className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+            className="w-full py-3.5 px-4 arcade-btn text-sm disabled:opacity-50 flex items-center justify-center gap-2"
           >
-            <SparklesIcon size={15} />
+            <SparklesIcon size={16} />
             <span>
-              {preparing ? 'Preparazione in corso...' : 'Genera Schede, Quiz ed Esercizi'}
+              {preparing ? 'Generazione in corso...' : 'Genera Lezione e Materiali'}
             </span>
           </button>
         </div>
-      )}
-
-      {/* TOGGLE COMPLETAMENTO */}
-      <div className="mb-5">
-        <button
-          onClick={handleToggleCompleted}
-          className={`w-full py-2.5 px-4 rounded-2xl border text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-            activeMaterial.completed
-              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-              : 'bg-card border-border/60 text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <Tick01Icon size={15} />
-          <span>
-            {activeMaterial.completed
-              ? 'Capitolo segnato come studiato'
-              : 'Segna capitolo come studiato'}
-          </span>
-        </button>
-      </div>
-
-      {/* RIASSUNTO AI */}
-      <div className="mb-6 p-5 rounded-3xl bg-card border border-border/40 shadow-sm relative overflow-hidden">
-        <div className="flex items-center gap-2 text-xs font-bold text-primary mb-2.5">
-          <SparklesIcon size={14} className="animate-pulse" />
-          <span className="uppercase tracking-wider">Sintesi AI</span>
-        </div>
-        <div className="font-serif text-sm leading-relaxed text-foreground/90">
-          <MixedTextRenderer text={activeMaterial.summary} />
-        </div>
-      </div>
-
-      {/* MODALITÀ DI STUDIO */}
-      <div className="space-y-3">
-        <h3 className="font-heading font-bold text-base text-foreground px-1">
-          Scegli come studiare
-        </h3>
-
-        {/* 1. Lezione Guidata */}
-        <button
-          onClick={() => navigateTo('lesson')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-blue-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <BookOpen02Icon size={22} />
-            </div>
-            <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400">
-                Lezione Guidata
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                Spiegazione graduale, intuizione, formule ed errori comuni
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-[10px]">
-              {activeMaterial.guidedLesson ? 'Pronta' : 'Genera'}
-            </span>
-            <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-          </div>
-        </button>
-
-        {/* 2. Tutor AI */}
-        <button
-          onClick={() => navigateTo('tutor')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-cyan-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
-              <Help02Icon size={22} />
-            </div>
-            <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-cyan-600 dark:group-hover:text-cyan-400">
-                Tutor AI
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                Sblocca dubbi su formule e dimostrazioni passo-passo
-              </p>
-            </div>
-          </div>
-          <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-        </button>
-
-        {/* 3. Flashcard + Gestisci */}
-        <div className="space-y-2">
-          <button
-            onClick={() => navigateTo('flashcards')}
-            className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-emerald-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                <LayersIcon size={22} />
-              </div>
-              <div>
-                <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                  Flashcard Interattive
-                </h4>
-                <p className="text-xs text-muted-foreground">
-                  {activeMaterial.flashcards.length} carte · Ripetizione spaziata
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {dueCount > 0 ? (
-                <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-white font-bold text-[10px]">
-                  {dueCount} da ripassare
-                </span>
-              ) : (
-                <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
-                  In pari
-                </span>
-              )}
-              <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-            </div>
-          </button>
-
-          <div className="flex justify-end px-1">
+      ) : (
+        <>
+          {/* TOGGLE COMPLETAMENTO */}
+          <div className="mb-5">
             <button
-              type="button"
-              onClick={() => navigateTo('card-editor')}
-              className="text-[11px] font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer"
+              onClick={handleToggleCompleted}
+              className={`w-full py-2.5 px-4 rounded-2xl border text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                activeMaterial.completed
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-card border-border/60 text-muted-foreground hover:text-foreground'
+              }`}
             >
-              <Edit01Icon size={12} />
-              <span>Gestisci o aggiungi flashcard</span>
+              <Tick01Icon size={15} />
+              <span>
+                {activeMaterial.completed
+                  ? 'Livello segnato come completato'
+                  : 'Segna livello come completato'}
+              </span>
             </button>
           </div>
-        </div>
 
-        {/* 4. Quiz Scritto */}
-        <button
-          onClick={() => navigateTo('quiz')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-teal-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              <BubbleChatCheckIcon size={22} />
+          {/* RIASSUNTO AI */}
+          <div className="mb-6 p-5 rounded-3xl bg-card border border-border/40 shadow-sm relative overflow-hidden">
+            <div className="flex items-center gap-2 text-xs font-bold text-primary mb-2.5">
+              <SparklesIcon size={14} className="animate-pulse" />
+              <span className="uppercase tracking-wider">Sintesi del Livello</span>
             </div>
-            <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-teal-600 dark:group-hover:text-teal-400">
-                Quiz Scelta Multipla
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                {activeMaterial.quiz.length} domande · Allenamento scritto
-              </p>
+            <div className="font-serif text-sm leading-relaxed text-foreground/90">
+              <MixedTextRenderer text={activeMaterial.summary} />
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {bestScore !== null ? (
-              <span className="px-2.5 py-1 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20 font-bold text-[10px]">
-                Record: {bestScore}/5
-              </span>
-            ) : (
-              <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
-                Nuovo
-              </span>
-            )}
-            <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-          </div>
-        </button>
 
-        {/* 5. Completamento */}
-        <button
-          onClick={() => navigateTo('cloze')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-blue-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <Edit01Icon size={22} />
-            </div>
-            <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400">
-                Completamento
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                Formule, teoremi, invarianti e complessità a memoria
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-[10px]">
-              {activeMaterial.clozeItems?.length || 0} esercizi
-            </span>
-            <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-          </div>
-        </button>
+          {/* MODALITÀ DI STUDIO */}
+          <div className="space-y-3">
+            <h3 className="font-heading font-bold text-base text-foreground px-1">
+              Scegli come studiare
+            </h3>
 
-        {/* 6. Simulazione Orale */}
-        <button
-          onClick={() => navigateTo('oral')}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-amber-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <SparklesIcon size={22} />
-            </div>
-            <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400">
-                Simulazione Orale
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                Domande reali da esame + risposta ideale + autovalutazione 1–5
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold text-[10px]">
-              {oralDueCount > 0 ? `${oralDueCount} pronte` : `${activeMaterial.oralQuestions?.length || 0} dom.`}
-            </span>
-            <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-          </div>
-        </button>
+            {/* 1. Lezione Guidata */}
+            <button
+              onClick={() => navigateTo('lesson')}
+              className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-blue-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <BookOpen02Icon size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                    Lezione Guidata
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Spiegazione graduale, intuizione, formule ed errori comuni
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-[10px]">
+                  {activeMaterial.guidedLesson ? 'Pronta' : 'Genera'}
+                </span>
+                <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
+              </div>
+            </button>
 
-        {/* 7. Ripasso Intensivo */}
-        <button
-          onClick={() => navigateTo('boss')}
-          disabled={weakCount === 0}
-          className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-orange-500/40 hover:shadow-sm disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.99] group text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center">
-              <ZapIcon size={22} />
+            {/* 2. Tutor AI */}
+            <button
+              onClick={() => navigateTo('tutor')}
+              className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-cyan-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                  <Help02Icon size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-cyan-600 dark:group-hover:text-cyan-400">
+                    Tutor AI
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Sblocca dubbi su formule e dimostrazioni passo-passo
+                  </p>
+                </div>
+              </div>
+              <ArrowRight01Icon size={16} className="text-muted-foreground/40 shrink-0" />
+            </button>
+
+            {/* 3. Flashcard + Gestisci */}
+            <div className="space-y-2">
+              <button
+                onClick={() => navigateTo('flashcards')}
+                className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-emerald-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <LayersIcon size={22} />
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                      Flashcard Interattive
+                    </h4>
+                    <p className="text-xs text-muted-foreground">
+                      {activeMaterial.flashcards.length} carte · Ripetizione spaziata
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {dueCount > 0 ? (
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-white font-bold text-[10px]">
+                      {dueCount} da ripassare
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
+                      In pari
+                    </span>
+                  )}
+                  <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
+                </div>
+              </button>
+
+              <div className="flex justify-end px-1">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('card-editor')}
+                  className="text-[11px] font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Edit01Icon size={12} />
+                  <span>Gestisci o aggiungi flashcard</span>
+                </button>
+              </div>
             </div>
-            <div>
-              <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-orange-600 dark:group-hover:text-orange-400">
-                Ripasso Intensivo
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                Timer rapido 3s · Colpisci subito i punti deboli
-              </p>
-            </div>
+
+            {/* 4. Quiz Scritto */}
+            <button
+              onClick={() => navigateTo('quiz')}
+              className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-teal-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <BubbleChatCheckIcon size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-teal-600 dark:group-hover:text-teal-400">
+                    Quiz Scelta Multipla
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    {activeMaterial.quiz.length} domande · Difficoltà adattiva
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {bestScore !== null ? (
+                  <span className="px-2.5 py-1 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20 font-bold text-[10px]">
+                    Record: {bestScore}/{bestTotal}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
+                    Nuovo
+                  </span>
+                )}
+                <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
+              </div>
+            </button>
+
+            {/* 5. Simulazione Orale */}
+            <button
+              onClick={() => navigateTo('oral')}
+              className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-amber-500/40 hover:shadow-sm transition-all active:scale-[0.99] group text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <SparklesIcon size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400">
+                    Simulazione Orale
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Domande reali da esame + risposta ideale + autovalutazione 1–5
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold text-[10px]">
+                  {oralDueCount > 0 ? `${oralDueCount} pronte` : `${activeMaterial.oralQuestions?.length || 0} dom.`}
+                </span>
+                <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
+              </div>
+            </button>
+
+            {/* 6. Ripasso Intensivo */}
+            <button
+              onClick={() => navigateTo('boss')}
+              disabled={weakCount === 0}
+              className="w-full flex items-center justify-between p-4 rounded-3xl bg-card border border-border/40 hover:border-orange-500/40 hover:shadow-sm disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.99] group text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                  <ZapIcon size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-heading font-bold text-sm text-foreground group-hover:text-orange-600 dark:group-hover:text-orange-400">
+                    Ripasso Intensivo
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Timer rapido 3s · Colpisci subito i punti deboli
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {weakCount > 0 ? (
+                  <span className="px-2.5 py-1 rounded-full bg-orange-500 text-white font-bold text-[10px] animate-pulse">
+                    {weakCount} deboli
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
+                    0 deboli
+                  </span>
+                )}
+                <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
+              </div>
+            </button>
           </div>
-          <div className="flex items-center gap-2">
-            {weakCount > 0 ? (
-              <span className="px-2.5 py-1 rounded-full bg-orange-500 text-white font-bold text-[10px] animate-pulse">
-                {weakCount} deboli
-              </span>
-            ) : (
-              <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-bold text-[10px]">
-                0 deboli
-              </span>
-            )}
-            <ArrowRight01Icon size={16} className="text-muted-foreground/40" />
-          </div>
-        </button>
-      </div>
+        </>
+      )}
 
       {/* ELIMINA CAPITOLO */}
       <div className="mt-10 flex justify-center px-4 select-none">

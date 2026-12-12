@@ -149,8 +149,8 @@ export const UploadView: React.FC = () => {
   const loadingMessages = [
     'Preparazione del contenuto selezionato...',
     'Estrazione concetti chiave, definizioni e formule...',
-    'Creazione riassunto, flashcard e quiz di verifica...',
-    'Generazione esercizi di completamento e domande orali...',
+    'Creazione lezione guidata, flashcard e quiz a crocette...',
+    'Generazione domande di simulazione orale...',
     'Salvataggio della lezione nel tuo piano di studio...',
   ];
 

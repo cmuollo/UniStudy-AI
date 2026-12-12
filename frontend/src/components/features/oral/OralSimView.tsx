@@ -116,9 +116,6 @@ export const OralSimView: React.FC = () => {
       const updated = {
         ...activeMaterial,
         oralQuestions: extras.oralQuestions,
-        clozeItems: activeMaterial.clozeItems?.length
-          ? activeMaterial.clozeItems
-          : extras.clozeItems,
       };
       await updateMaterial(updated);
       setActiveMaterial(updated);

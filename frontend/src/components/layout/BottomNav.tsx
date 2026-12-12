@@ -16,7 +16,6 @@ export const BottomNav: React.FC = () => {
     'exam-edit',
     'flashcards',
     'quiz',
-    'cloze',
     'oral',
     'boss',
     'card-editor',

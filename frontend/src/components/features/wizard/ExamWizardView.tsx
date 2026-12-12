@@ -398,7 +398,6 @@ export const ExamWizardView: React.FC = () => {
         concepts: [],
         flashcards: [],
         quiz: [],
-        clozeItems: [],
         oralQuestions: [],
         pageRange: u.pageRange,
         pageCount: u.pageCount,

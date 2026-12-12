@@ -14,7 +14,6 @@ import { LessonView } from './components/features/lesson/LessonView';
 import { TutorView } from './components/features/tutor/TutorView';
 import { FlashcardsView } from './components/features/flashcards/FlashcardsView';
 import { QuizView } from './components/features/quiz/QuizView';
-import { ClozeView } from './components/features/cloze/ClozeView';
 import { OralSimView } from './components/features/oral/OralSimView';
 import { BossModeView } from './components/features/boss/BossModeView';
 import { ProgressView } from './components/features/progress/ProgressView';
@@ -78,8 +77,6 @@ const MainAppContent: React.FC = () => {
         return <FlashcardsView />;
       case 'quiz':
         return <QuizView />;
-      case 'cloze':
-        return <ClozeView />;
       case 'oral':
         return <OralSimView />;
       case 'boss':
@@ -95,7 +92,6 @@ const MainAppContent: React.FC = () => {
     'onboarding',
     'flashcards',
     'quiz',
-    'cloze',
     'oral',
     'boss',
     'card-editor',

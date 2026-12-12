@@ -15,6 +15,7 @@ from app.services.gemini import (
     chat_with_tutor,
     extract_handwritten_pages_vision,
     generate_extra_flashcards,
+    generate_extra_quiz,
     generate_guided_lesson,
     generate_practice_extras,
     generate_study_material,
@@ -94,6 +95,15 @@ class ExtraFlashcardsRequest(BaseModel):
     difficultyLevel: str = "intermedio"
     existingFronts: List[str] = []
     count: int = 6
+
+
+class ExtraQuizRequest(BaseModel):
+    title: str
+    content: str
+    examName: Optional[str] = None
+    difficultyLevel: str = "intermedio"
+    existingQuestions: List[str] = []
+    count: int = 8
 
 
 class OcrPagesRequest(BaseModel):
@@ -198,6 +208,7 @@ async def ingest_endpoint(
     difficultyLevel: str = Form("intermedio"),
     lessonMode: str = Form("full"),
     studentName: Optional[str] = Form(None),
+    targetGrade: str = Form("28"),
 ):
     """Estrae il contenuto selezionato e genera il pacchetto di studio completo in italiano."""
     try:
@@ -247,6 +258,7 @@ async def ingest_endpoint(
             difficultyLevel=difficultyLevel,
             lessonMode=lessonMode,
             studentName=studentName,
+            target_grade=targetGrade,
         )
 
         study_material["isTruncated"] = is_truncated
@@ -330,7 +342,7 @@ async def tutor_endpoint(request: TutorRequest):
 
 @app.post("/api/generate-practice")
 async def generate_practice_endpoint(request: PracticeExtrasRequest):
-    """Genera on-demand esercizi Cloze e domande di Simulazione Orale per un capitolo."""
+    """Genera on-demand domande di Simulazione Orale per un livello."""
     try:
         content_trimmed = request.content.strip()
         if not content_trimmed:
@@ -352,6 +364,32 @@ async def generate_practice_endpoint(request: PracticeExtrasRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Generazione esercizi non riuscita: {exc}",
+        )
+
+
+@app.post("/api/generate-quiz")
+async def generate_quiz_endpoint(request: ExtraQuizRequest):
+    """Genera un nuovo set di 8-10 domande a risposta multipla evitando duplicati."""
+    try:
+        content_trimmed = request.content.strip()
+        if not content_trimmed:
+            raise ValueError("Nessun testo disponibile per generare il quiz.")
+        content_for_ai, _ = _smart_truncate(content_trimmed)
+        return generate_extra_quiz(
+            title=request.title,
+            text_content=content_for_ai,
+            exam_name=request.examName,
+            difficultyLevel=request.difficultyLevel,
+            existing_questions=request.existingQuestions,
+            count=request.count,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.error("Errore generazione quiz extra: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Impossibile generare nuove domande: {exc}",
         )
 
 

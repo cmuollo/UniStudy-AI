@@ -46,6 +46,7 @@ export const ExamPathView: React.FC = () => {
         known: number;
         totalCards: number;
         bestQuiz: number | null;
+        bestQuizTotal: number;
         quizzesDone: number;
       }
     >
@@ -80,12 +81,16 @@ export const ExamPathView: React.FC = () => {
             : totalCards > 0
             ? Math.round(((known + shaky * 0.5) / totalCards) * 100)
             : 0;
-          const bestQuiz = quizzes.length > 0 ? Math.max(...quizzes.map((q) => q.score)) : null;
+          const bestQuizRecord =
+            quizzes.length > 0
+              ? quizzes.reduce((top, q) => (q.score >= top.score ? q : top))
+              : null;
           map[m.id] = {
             mastery,
             known,
             totalCards,
-            bestQuiz,
+            bestQuiz: bestQuizRecord ? bestQuizRecord.score : null,
+            bestQuizTotal: bestQuizRecord?.totalQuestions || m.quiz.length || 8,
             quizzesDone: quizzes.length,
           };
         }
@@ -541,6 +546,7 @@ export const ExamPathView: React.FC = () => {
                   known: 0,
                   totalCards: unit.flashcards.length,
                   bestQuiz: null,
+                  bestQuizTotal: unit.quiz.length || 8,
                   quizzesDone: 0,
                 };
                 const errCount = unit.errorsCount ?? 0;
@@ -599,7 +605,7 @@ export const ExamPathView: React.FC = () => {
                       <span>
                         Quiz migliore:{' '}
                         <strong className="text-foreground">
-                          {m.bestQuiz !== null ? `${m.bestQuiz}/5` : '—'}
+                          {m.bestQuiz !== null ? `${m.bestQuiz}/${m.bestQuizTotal}` : '—'}
                         </strong>
                       </span>
                     </div>

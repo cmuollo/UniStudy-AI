@@ -147,7 +147,6 @@ export function getUserStats(): UserStats {
         totalQuizzesTaken: parsed.totalQuizzesTaken ?? 0,
         bossSessionsCompleted: parsed.bossSessionsCompleted ?? 0,
         totalOralReviews: parsed.totalOralReviews ?? 0,
-        totalClozeCompleted: parsed.totalClozeCompleted ?? 0,
         focusSessionsCompleted: parsed.focusSessionsCompleted ?? 0,
       };
     } catch {
@@ -161,7 +160,6 @@ export function getUserStats(): UserStats {
     totalQuizzesTaken: 0,
     bossSessionsCompleted: 0,
     totalOralReviews: 0,
-    totalClozeCompleted: 0,
     focusSessionsCompleted: 0,
   };
   localStorage.setItem(STATS_KEY, JSON.stringify(defaultStats));
@@ -284,7 +282,6 @@ export async function loadUserStatsFromCloud(): Promise<{
       totalQuizzesTaken: data.total_quizzes_taken ?? 0,
       bossSessionsCompleted: data.boss_sessions_completed ?? 0,
       totalOralReviews: data.total_oral_reviews ?? 0,
-      totalClozeCompleted: 0,
       focusSessionsCompleted: data.focus_sessions_completed ?? 0,
     };
     const resolvedName = (data.student_name || metadataName || '').trim();
@@ -316,7 +313,6 @@ export async function loadUserStatsFromCloud(): Promise<{
     totalQuizzesTaken: 0,
     bossSessionsCompleted: 0,
     totalOralReviews: 0,
-    totalClozeCompleted: 0,
     focusSessionsCompleted: 0,
   };
   if (metadataName) {
@@ -1202,10 +1198,6 @@ export async function updateOralReview(
   return nextState;
 }
 
-export function incrementClozeCompleted(_count = 1) {
-  // Rimosso nella Fase 3 insieme a ClozeView
-}
-
 export function incrementFocusSessions() {
   const stats = getUserStats();
   stats.focusSessionsCompleted = (stats.focusSessionsCompleted ?? 0) + 1;
@@ -1491,7 +1483,6 @@ export async function resetAppDatabase(): Promise<void> {
       totalQuizzesTaken: 0,
       bossSessionsCompleted: 0,
       totalOralReviews: 0,
-      totalClozeCompleted: 0,
       focusSessionsCompleted: 0,
     },
   });

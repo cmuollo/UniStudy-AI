@@ -383,7 +383,7 @@ export const HomeView: React.FC = () => {
                       )}
                       <span>{mStat.total} flashcard</span>
                       <span>•</span>
-                      <span>{m.clozeItems?.length || 0} completamenti</span>
+                      <span>{m.quiz?.length || 0} quiz</span>
                       <span>•</span>
                       <span>{m.oralQuestions?.length || 0} orali</span>
                     </div>

@@ -71,16 +71,6 @@ export interface QuizQuestion {
   explanation: string;
 }
 
-export interface ClozeItem {
-  id: string;
-  statement: string;          // Contiene {{blank}}
-  answer: string;
-  acceptedAnswers: string[];
-  hint?: string;
-  explanation: string;
-  concept_id: string;
-}
-
 export interface OralQuestion {
   id: string;
   question: string;
@@ -116,7 +106,6 @@ export interface Material {
   concepts: Concept[];
   flashcards: Flashcard[];
   quiz: QuizQuestion[];
-  clozeItems?: ClozeItem[];
   oralQuestions?: OralQuestion[];
   oralStates?: Record<string, CardState>;
   guidedLesson?: GuidedLesson;
@@ -192,6 +181,5 @@ export interface UserStats {
   totalQuizzesTaken: number;
   bossSessionsCompleted: number;
   totalOralReviews?: number;
-  totalClozeCompleted?: number;
   focusSessionsCompleted?: number;
 }

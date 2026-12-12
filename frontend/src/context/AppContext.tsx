@@ -27,7 +27,6 @@ export type ScreenType =
   | 'tutor'
   | 'flashcards'
   | 'quiz'
-  | 'cloze'
   | 'oral'
   | 'boss'
   | 'card-editor';
@@ -79,7 +78,6 @@ const VALID_SCREENS: ScreenType[] = [
   'tutor',
   'flashcards',
   'quiz',
-  'cloze',
   'oral',
   'boss',
   'card-editor',
@@ -324,7 +322,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               'tutor',
               'flashcards',
               'quiz',
-              'cloze',
               'oral',
               'boss',
               'card-editor',
