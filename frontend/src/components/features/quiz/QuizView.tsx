@@ -426,6 +426,8 @@ export const QuizView: React.FC = () => {
               return (
                 <button
                   key={index}
+                  type="button"
+                  data-testid={`quiz-option-${index}`}
                   onClick={() => handleOptionSelect(index)}
                   disabled={isAnswered}
                   className={`w-full p-3.5 sm:p-4 rounded-2xl bg-card border text-left font-bold text-xs transition-all duration-200 active:scale-[0.99] flex items-center justify-between cursor-pointer group ${optStyle}`}
